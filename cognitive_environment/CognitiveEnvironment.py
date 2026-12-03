@@ -19,12 +19,11 @@ class CognitiveEnvironment(Environment):
     ) -> None:
         super().__init__(env_name)
         self.user_id = user_id
-        self.objective_tree = ObjectiveTree()
-        self.knowledge_graph = KnowledgeGraph()
-        self.cognitive_profile = CognitiveProfile()
-        self.metacognitive_profile = MetacognitiveProfile()
-        self.current_goal = self.objective_tree.children[0]
-        self.messages: list[Message] = []
-        self.evidences: list[Evidence] = []
-        self.misconceptions: list[Misconception] = []
+        self.create(Percept("objective_tree",ObjectiveTree()))
+        self.create(Percept("knowledge_graph",KnowledgeGraph()))
+        self.create(Percept("cognitive_profile",CognitiveProfile()))
+        self.create(Percept("metacognitive_profile",MetacognitiveProfile()))
+        self.create(Percept("messages",[]))
+        self.create(Percept("misconceptions",[]))
+        self.create(Percept("evidences",[]))
 
