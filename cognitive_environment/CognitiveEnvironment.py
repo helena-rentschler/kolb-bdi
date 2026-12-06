@@ -1,7 +1,7 @@
 from threading import Lock
 from collections.abc import Iterable, Mapping
 from typing import Any
-from maspy import Environment, Percept
+from maspy import ActionFailed, Environment, Percept
 
 from .CognitiveProfile import CognitiveProfile
 from .Evidence import Evidence
@@ -11,11 +11,15 @@ from .MetacognitiveProfile import MetacognitiveProfile
 from .Misconception import Misconception
 from .ObjectiveTree import Objective, ObjectiveKind, ObjectiveTree
 
+ENV_NAME = "Cognitive"
+"""Nome do ambiente. Crenças vindas de percepção têm este nome como fonte."""
+
+
 class CognitiveEnvironment(Environment):
 
     def __init__(
         self,
-        env_name: str,
+        env_name: str = ENV_NAME,
         *,
         user_id: str,
         main_objective: str = "",
@@ -31,7 +35,6 @@ class CognitiveEnvironment(Environment):
         self.create(Percept("messages", []))
         self.create(Percept("misconceptions", []))
         self.create(Percept("evidences", []))
-        self.create(Percept("current_goal", None))
         self.create(Percept("insistance_counter", 0))
         self.create(Percept("offtopic_counter", 0))
 
@@ -488,10 +491,10 @@ class CognitiveEnvironment(Environment):
         return objective
 
     def setCurrentObjective(self, agt, objective: Objective) -> Objective:
-        """Muda o Objetivo atual (current_goal)."""
+        """Muda o Objetivo atual. A percepção current_goal só existe depois do primeiro."""
         if not objective.is_open:
             raise ValueError("O objetivo atual precisa estar aberto.")
-        self.change(self._percept("current_goal"), values=(objective,))
+        self._create_or_change("current_goal", objective)
         self._set_counter("insistance_counter", 0)
         self._set_counter("offtopic_counter", 0)
         return objective
@@ -536,6 +539,26 @@ class CognitiveEnvironment(Environment):
     def _set_counter(self, name: str, value: int) -> int:
         self.change(self._percept(name), values=(value,))
         return value
+
+    def selectFirstObjective(self, agt) -> Objective:
+        """O primeiro objetivo da sessão: o primeiro objetivo aberto do ramo EC."""
+        tree = self._percept("objective_tree").values
+        ec = next((o for o in tree.children if o.kolb_phase == "EC" and o.is_open), None)
+        if ec is None:
+            raise ActionFailed("no_open_ec_objective")
+        return self.setCurrentObjective(agt, tree.first_open_leaf(ec))
+
+    def selectNextKolbPhase(self, agt) -> Objective:
+        """Passa para o próximo irmão aberto do Objetivo atual (a próxima Fase de Kolb).
+
+        Falha (ActionFailed) quando não há irmão aberto.
+        """
+        tree = self._percept("objective_tree").values
+        current = self._percept("current_goal").values
+        following = tree.next_open_sibling(current)
+        if following is None:
+            raise ActionFailed("no_next_kolb_phase")
+        return self.setCurrentObjective(agt, tree.first_open_leaf(following))
 
     def markObjectiveFulfilled(self, agt, objective: Objective) -> Objective:
         """Objetivo cumprido (julgado pelo LLM, L4/L5).

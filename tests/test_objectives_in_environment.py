@@ -1,4 +1,5 @@
 import pytest
+from maspy import ActionFailed, Percept
 
 from tests.conftest import percept_value
 
@@ -17,7 +18,7 @@ def _objective(env, troca, **kwargs):
 
 
 def test_current_objective_starts_empty_and_can_be_set(env, troca):
-    assert percept_value(env, "current_goal") is None
+    assert env.get(Percept("current_goal"), ck_values=False) is None
 
     objective = _objective(env, troca)
     env.setCurrentObjective("Orchestrator", objective)
@@ -71,3 +72,27 @@ def test_fulfilling_a_clarification_subobjective_resolves_its_misconception(env,
     env.markObjectiveFulfilled("Orchestrator", clarification)
 
     assert misconception.active is False
+
+
+def test_first_objective_is_the_first_open_leaf_of_the_ec_branch(env):
+    from cognitive_environment.mock_data import load_mock
+    env.loadKnowledgeGraph("Tracker", load_mock("bubble_sort", "knowledge_graph"))
+    tree = env.loadObjectiveTree("Orchestrator", load_mock("bubble_sort", "objective_tree"))
+
+    first = env.selectFirstObjective("Orchestrator")
+
+    assert first is tree.children[0].children[0]
+
+
+def test_next_kolb_phase_moves_to_the_next_open_sibling_and_fails_at_the_end(env):
+    from cognitive_environment.mock_data import load_mock
+    env.loadKnowledgeGraph("Tracker", load_mock("bubble_sort", "knowledge_graph"))
+    tree = env.loadObjectiveTree("Orchestrator", load_mock("bubble_sort", "objective_tree"))
+    ec_branch = tree.children[0].children
+    env.setCurrentObjective("Orchestrator", ec_branch[0])
+
+    for expected in ec_branch[1:]:
+        assert env.selectNextKolbPhase("Orchestrator") is expected
+
+    with pytest.raises(ActionFailed):
+        env.selectNextKolbPhase("Orchestrator")

@@ -163,6 +163,13 @@ class ObjectiveTree:
         index = siblings.index(objective)
         return next((s for s in siblings[index + 1:] if s.is_open), None)
 
+    def first_open_leaf(self, objective: Objective) -> Objective:
+        """Desce pelos primeiros filhos abertos até um objetivo sem filhos abertos."""
+        for child in objective.children:
+            if child.is_open:
+                return self.first_open_leaf(child)
+        return objective
+
     def start(self) -> None:
         if not self._children:
             raise ValueError("A raiz precisa ter pelo menos um subobjetivo.")
