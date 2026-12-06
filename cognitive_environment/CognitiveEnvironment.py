@@ -1,7 +1,7 @@
 from threading import Lock
 from collections.abc import Iterable, Mapping
 from typing import Any
-from maspy import Environment, Percept
+from maspy import ActionFailed, Environment, Percept
 
 from .CognitiveProfile import CognitiveProfile
 from .Evidence import Evidence
@@ -9,13 +9,17 @@ from .KnowledgeGraph import Concept, KnowledgeGraph, Relation
 from .Message import Message
 from .MetacognitiveProfile import MetacognitiveProfile
 from .Misconception import Misconception
-from .ObjectiveTree import Objective, ObjectiveTree
+from .ObjectiveTree import Objective, ObjectiveKind, ObjectiveTree
+
+ENV_NAME = "Cognitive"
+"""Nome do ambiente. Crenças vindas de percepção têm este nome como fonte."""
+
 
 class CognitiveEnvironment(Environment):
 
     def __init__(
         self,
-        env_name: str,
+        env_name: str = ENV_NAME,
         *,
         user_id: str,
         main_objective: str = "",
@@ -31,15 +35,23 @@ class CognitiveEnvironment(Environment):
         self.create(Percept("messages", []))
         self.create(Percept("misconceptions", []))
         self.create(Percept("evidences", []))
+        self.create(Percept("insistance_counter", 0))
+        self.create(Percept("offtopic_counter", 0))
+
+    def _percept(self, name: str) -> Percept:
+        percept = self.get(Percept(name), ck_values=False)
+        if percept is None:
+            raise KeyError(f"Percepção não encontrada no ambiente: {name}.")
+        return percept
 
     def createMessage(self, agt, text: str, role: str) -> Message:
         with self._lock:
             self.message_id_counter += 1
             message = Message(self.message_id_counter, role, text)
-            percept = self.get(Percept("messages"))
-            messages = list(percept.values[0])
+            percept = self._percept("messages")
+            messages = list(percept.values)
             messages.append(message)
-            self.change(percept, (messages,))
+            self.change(percept, values=(messages,))
         return message
 
     def updateMessage(
@@ -50,8 +62,8 @@ class CognitiveEnvironment(Environment):
         text: str | None = None,
         role: str | None = None,
     ) -> Message:
-        percept = self.get(Percept("messages"))
-        messages = list(percept.values[0])
+        percept = self._percept("messages")
+        messages = list(percept.values)
         if message not in messages:
             raise ValueError("A mensagem não pertence a este ambiente.")
 
@@ -59,7 +71,7 @@ class CognitiveEnvironment(Environment):
             message.content = text
         if role is not None:
             message.role = role
-        self.change(percept, (messages,))
+        self.change(percept, values=(messages,))
         return message
 
     def createMisconception(
@@ -68,19 +80,46 @@ class CognitiveEnvironment(Environment):
         misconception: Misconception | Mapping[str, Any],
     ) -> Misconception:
         misconception = self._map_misconception(misconception)
-        percept = self.get(Percept("misconceptions"))
-        misconceptions = list(percept.values[0])
+        percept = self._percept("misconceptions")
+        misconceptions = list(percept.values)
         misconceptions.append(misconception)
-        self.change(percept, (misconceptions,))
+        self.change(percept, values=(misconceptions,))
+        self._register_misconception_in_graph(misconception)
         return misconception
+
+    def reinforceMisconception(
+        self,
+        agt,
+        misconception: Misconception,
+        message: Message | int,
+    ) -> Misconception:
+        """Um equívoco ativo do aluno reapareceu numa nova mensagem."""
+        percept = self._percept("misconceptions")
+        misconceptions = list(percept.values)
+        if misconception not in misconceptions:
+            raise ValueError("A misconception não pertence a este ambiente.")
+        misconception.add_message(self._resolve_message(message))
+        misconception.active = True
+        self.change(percept, values=(misconceptions,))
+        self._register_misconception_in_graph(misconception)
+        return misconception
+
+    def _register_misconception_in_graph(self, misconception: Misconception) -> None:
+        """Equívoco detectado: o domínio dos alvos desce (β) e a confiança sobe (γ)."""
+        percept = self._percept("knowledge_graph")
+        graph = percept.values
+        for target in (*misconception.target_concepts, *misconception.target_relations):
+            graph.lower_mastery(target)
+            graph.add_evidence(target)
+        self.change(percept, values=(graph,))
 
     def updateMisconception(
         self,
         agt,
         misconception: Misconception | Mapping[str, Any],
     ) -> Misconception:
-        percept = self.get(Percept("misconceptions"))
-        misconceptions = list(percept.values[0])
+        percept = self._percept("misconceptions")
+        misconceptions = list(percept.values)
         mapped = self._map_misconception(misconception)
         index = self._find_misconception_index(
             misconceptions,
@@ -88,7 +127,7 @@ class CognitiveEnvironment(Environment):
             mapped,
         )
         misconceptions[index] = mapped
-        self.change(percept, (misconceptions,))
+        self.change(percept, values=(misconceptions,))
         return mapped
 
     def createEvidence(
@@ -97,10 +136,16 @@ class CognitiveEnvironment(Environment):
         evidence: Evidence | Mapping[str, Any],
     ) -> Evidence:
         evidence = self._map_evidence(evidence)
-        percept = self.get(Percept("evidences"))
-        evidences = list(percept.values[0])
+        percept = self._percept("evidences")
+        evidences = list(percept.values)
         evidences.append(evidence)
-        self.change(percept, (evidences,))
+        self.change(percept, values=(evidences,))
+
+        graph_percept = self._percept("knowledge_graph")
+        graph = graph_percept.values
+        for target in (*evidence.target_concepts, *evidence.target_relations):
+            graph.add_evidence(target)
+        self.change(graph_percept, values=(graph,))
         return evidence
 
     def updateEvidence(
@@ -108,12 +153,12 @@ class CognitiveEnvironment(Environment):
         agt,
         evidence: Evidence | Mapping[str, Any],
     ) -> Evidence:
-        percept = self.get(Percept("evidences"))
-        evidences = list(percept.values[0])
+        percept = self._percept("evidences")
+        evidences = list(percept.values)
         mapped = self._map_evidence(evidence)
         index = self._find_evidence_index(evidences, evidence, mapped)
         evidences[index] = mapped
-        self.change(percept, (evidences,))
+        self.change(percept, values=(evidences,))
         return mapped
 
     def createConcept(
@@ -121,11 +166,11 @@ class CognitiveEnvironment(Environment):
         agt,
         concept: Concept | Mapping[str, Any],
     ) -> Concept:
-        percept = self.get(Percept("knowledge_graph"))
-        graph = percept.values[0]
+        percept = self._percept("knowledge_graph")
+        graph = percept.values
         concept = self._map_concept(concept)
         graph.add_concept(concept)
-        self.change(percept, (graph,))
+        self.change(percept, values=(graph,))
         return concept
 
     def updateConcept(
@@ -133,8 +178,8 @@ class CognitiveEnvironment(Environment):
         agt,
         concept: Concept | Mapping[str, Any],
     ) -> Concept:
-        percept = self.get(Percept("knowledge_graph"))
-        graph = percept.values[0]
+        percept = self._percept("knowledge_graph")
+        graph = percept.values
         concept = self._map_concept(concept)
         registered = graph.get_concept(concept.id)
         graph.update(
@@ -144,7 +189,7 @@ class CognitiveEnvironment(Environment):
             importance=concept.importance,
         )
         registered.label = concept.label
-        self.change(percept, (graph,))
+        self.change(percept, values=(graph,))
         return registered
 
     def createRelation(
@@ -152,11 +197,11 @@ class CognitiveEnvironment(Environment):
         agt,
         relation: Relation | Mapping[str, Any],
     ) -> Relation:
-        percept = self.get(Percept("knowledge_graph"))
-        graph = percept.values[0]
+        percept = self._percept("knowledge_graph")
+        graph = percept.values
         relation = self._map_relation(relation, graph)
         graph.add_relation(relation)
-        self.change(percept, (graph,))
+        self.change(percept, values=(graph,))
         return relation
 
     def updateRelation(
@@ -164,8 +209,8 @@ class CognitiveEnvironment(Environment):
         agt,
         relation: Relation | Mapping[str, Any],
     ) -> Relation:
-        percept = self.get(Percept("knowledge_graph"))
-        graph = percept.values[0]
+        percept = self._percept("knowledge_graph")
+        graph = percept.values
         relation = self._map_relation(relation, graph)
         registered = graph.get_relation(relation.id)
         graph.update(
@@ -177,7 +222,7 @@ class CognitiveEnvironment(Environment):
         registered.type = relation.type
         registered.concept_a = relation.concept_a
         registered.concept_b = relation.concept_b
-        self.change(percept, (graph,))
+        self.change(percept, values=(graph,))
         return registered
 
     def _map_concept(self, concept: Concept | Mapping[str, Any]) -> Concept:
@@ -258,7 +303,7 @@ class CognitiveEnvironment(Environment):
         if not isinstance(evidence, Mapping):
             raise TypeError("Evidence deve ser uma Evidence ou um objeto/dicionário.")
 
-        required = ("description", "result", "type", "message", "confidence")
+        required = ("description", "type", "message")
         missing = [field for field in required if field not in evidence]
         if missing:
             raise ValueError(
@@ -267,10 +312,9 @@ class CognitiveEnvironment(Environment):
 
         return Evidence(
             str(evidence["description"]),
-            str(evidence["result"]),
             evidence["type"],
             self._resolve_message(evidence["message"]),
-            int(evidence["confidence"]),
+            fulfills_objective=evidence.get("fulfills_objective"),
             target_concepts=self._resolve_concepts(evidence.get("target_concepts", [])),
             target_relations=self._resolve_relations(evidence.get("target_relations", [])),
         )
@@ -286,7 +330,7 @@ class CognitiveEnvironment(Environment):
                 "Misconception deve ser uma Misconception ou um objeto/dicionário."
             )
 
-        required = ("description", "importance", "messages", "confidence")
+        required = ("description", "importance", "messages")
         missing = [field for field in required if field not in misconception]
         if missing:
             raise ValueError(
@@ -302,7 +346,6 @@ class CognitiveEnvironment(Environment):
             str(misconception["description"]),
             float(misconception["importance"]),
             messages,
-            int(misconception["confidence"]),
             active=bool(misconception.get("active", True)),
             age=int(misconception.get("age", 0)),
             target_concepts=self._resolve_concepts(
@@ -316,8 +359,8 @@ class CognitiveEnvironment(Environment):
     def _resolve_message(self, message: Message | Mapping[str, Any] | int | str) -> Message:
         if isinstance(message, Message):
             return message
-        percept = self.get(Percept("messages"))
-        messages = list(percept.values[0])
+        percept = self._percept("messages")
+        messages = list(percept.values)
         if isinstance(message, Mapping):
             message = message.get("id")
         for candidate in messages:
@@ -329,8 +372,8 @@ class CognitiveEnvironment(Environment):
         self,
         values: Iterable[Concept | Mapping[str, Any] | str],
     ) -> tuple[Concept, ...]:
-        percept = self.get(Percept("knowledge_graph"))
-        graph = percept.values[0]
+        percept = self._percept("knowledge_graph")
+        graph = percept.values
         concepts = []
         for value in values:
             if isinstance(value, Concept):
@@ -345,8 +388,8 @@ class CognitiveEnvironment(Environment):
         self,
         values: Iterable[Relation | Mapping[str, Any] | str],
     ) -> tuple[Relation, ...]:
-        percept = self.get(Percept("knowledge_graph"))
-        graph = percept.values[0]
+        percept = self._percept("knowledge_graph")
+        graph = percept.values
         relations = []
         for value in values:
             if isinstance(value, Relation):
@@ -394,15 +437,15 @@ class CognitiveEnvironment(Environment):
         engagement: float | None = None,
         curiosity_triggered: bool | None = None,
     ) -> CognitiveProfile:
-        percept = self.get(Percept("cognitive_profile"))
-        profile = percept.values[0]
+        percept = self._percept("cognitive_profile")
+        profile = percept.values
         if cognitive_load is not None:
             profile.cognitive_load = cognitive_load
         if engagement is not None:
             profile.engagement = engagement
         if curiosity_triggered is not None:
             profile.curiosity_triggered = curiosity_triggered
-        self.change(percept, (profile,))
+        self.change(percept, values=(profile,))
         return profile
 
     def updateMetacognitiveProfile(
@@ -412,13 +455,13 @@ class CognitiveEnvironment(Environment):
         reflection_depth_avg: float | None = None,
         strategy_awareness: float | None = None,
     ) -> MetacognitiveProfile:
-        percept = self.get(Percept("metacognitive_profile"))
-        profile = percept.values[0]
+        percept = self._percept("metacognitive_profile")
+        profile = percept.values
         if reflection_depth_avg is not None:
             profile.reflection_depth_avg = reflection_depth_avg
         if strategy_awareness is not None:
             profile.strategy_awareness = strategy_awareness
-        self.change(percept, (profile,))
+        self.change(percept, values=(profile,))
         return profile
 
     def createObjective(
@@ -430,24 +473,123 @@ class CognitiveEnvironment(Environment):
         parent: Objective | None = None,
         target_concepts: Iterable[Concept],
         target_relations: Iterable[Relation],
+        kind: ObjectiveKind = "normal",
+        misconception: Misconception | None = None,
     ) -> Objective:
-        percept = self.get(Percept("objective_tree"))
-        tree = percept.values[0]
-        if parent is None:
-            objective = tree.add_subobjective(
-                description,
-                kolb_phase,
-                target_concepts=target_concepts,
-                target_relations=target_relations,
-            )
+        percept = self._percept("objective_tree")
+        tree = percept.values
+        owner = tree if parent is None else parent
+        objective = owner.add_subobjective(
+            description,
+            kolb_phase,
+            target_concepts=target_concepts,
+            target_relations=target_relations,
+            kind=kind,
+            misconception=misconception,
+        )
+        self.change(percept, values=(tree,))
+        return objective
+
+    def setCurrentObjective(self, agt, objective: Objective) -> Objective:
+        """Muda o Objetivo atual. A percepção current_goal só existe depois do primeiro."""
+        if not objective.is_open:
+            raise ValueError("O objetivo atual precisa estar aberto.")
+        self._create_or_change("current_goal", objective)
+        self._set_counter("insistance_counter", 0)
+        self._set_counter("offtopic_counter", 0)
+        return objective
+
+    # Sessão
+
+    def setLearningIntent(self, agt, text: str) -> str:
+        """A primeira mensagem do aluno: o que ele quer aprender. O Tracker percebe e cria o grafo."""
+        self._create_or_change("learning_intent", text)
+        return text
+
+    def setFinishRequest(self, agt) -> None:
+        """O aluno pediu para encerrar o Objetivo atual. O Orchestrator percebe e o marca como pulado."""
+        self._create_or_change("finish_request", True)
+
+    def clearFinishRequest(self, agt) -> None:
+        percept = self.get(Percept("finish_request"), ck_values=False)
+        if percept is not None:
+            self.delete(percept)
+
+    def _create_or_change(self, name: str, value: Any) -> None:
+        percept = self.get(Percept(name), ck_values=False)
+        if percept is None:
+            self.create(Percept(name, value))
         else:
-            objective = parent.add_subobjective(
-                description,
-                kolb_phase,
-                target_concepts=target_concepts,
-                target_relations=target_relations,
-            )
-        self.change(percept, (tree,))
+            self.change(percept, values=(value,))
+
+    # Contadores (zeram quando o Objetivo atual muda)
+
+    def incrementInsistance(self, agt) -> int:
+        """Mensagem no assunto que não cumpre o Objetivo atual."""
+        return self._set_counter("insistance_counter", self._percept("insistance_counter").values + 1)
+
+    def incrementOfftopic(self, agt) -> int:
+        """Mensagem Fora do assunto."""
+        return self._set_counter("offtopic_counter", self._percept("offtopic_counter").values + 1)
+
+    def resetOfftopic(self, agt) -> int:
+        """Uma resposta no assunto zera o contador de fora do assunto."""
+        return self._set_counter("offtopic_counter", 0)
+
+    def _set_counter(self, name: str, value: int) -> int:
+        self.change(self._percept(name), values=(value,))
+        return value
+
+    def selectFirstObjective(self, agt) -> Objective:
+        """O primeiro objetivo da sessão: o primeiro objetivo aberto do ramo EC."""
+        tree = self._percept("objective_tree").values
+        ec = next((o for o in tree.children if o.kolb_phase == "EC" and o.is_open), None)
+        if ec is None:
+            raise ActionFailed("no_open_ec_objective")
+        return self.setCurrentObjective(agt, tree.first_open_leaf(ec))
+
+    def selectNextKolbPhase(self, agt) -> Objective:
+        """Passa para o próximo irmão aberto do Objetivo atual (a próxima Fase de Kolb).
+
+        Falha (ActionFailed) quando não há irmão aberto.
+        """
+        tree = self._percept("objective_tree").values
+        current = self._percept("current_goal").values
+        following = tree.next_open_sibling(current)
+        if following is None:
+            raise ActionFailed("no_next_kolb_phase")
+        return self.setCurrentObjective(agt, tree.first_open_leaf(following))
+
+    def markObjectiveFulfilled(self, agt, objective: Objective) -> Objective:
+        """Objetivo cumprido (julgado pelo LLM, L4/L5).
+
+        O domínio dos alvos sobe (α) e a confiança sobe (γ). Se for um
+        Subobjetivo de esclarecimento, o equívoco dele fica resolvido.
+        """
+        self._close_objective(objective, "fulfilled")
+        graph_percept = self._percept("knowledge_graph")
+        graph = graph_percept.values
+        for target in objective.targets:
+            graph.raise_mastery(target)
+            graph.add_evidence(target)
+        self.change(graph_percept, values=(graph,))
+
+        if objective.kind == "clarification" and objective.misconception is not None:
+            objective.misconception.active = False
+            misconceptions = self._percept("misconceptions")
+            self.change(misconceptions, values=(list(misconceptions.values),))
+        return objective
+
+    def markObjectiveSkipped(self, agt, objective: Objective) -> Objective:
+        """Objetivo pulado: o aluno pediu para encerrar sem cumprir. Não mexe no grafo."""
+        return self._close_objective(objective, "skipped")
+
+    def _close_objective(self, objective: Objective, status: str) -> Objective:
+        if not objective.is_open:
+            raise ValueError(f"O objetivo já está encerrado ({objective.status}).")
+        objective.status = status
+        tree = self._percept("objective_tree")
+        self.change(tree, values=(tree.values,))
         return objective
 
     def updateObjective(
@@ -465,14 +607,49 @@ class CognitiveEnvironment(Environment):
         if kolb_phase is not None:
             objective.kolb_phase = kolb_phase
 
-        percept = self.get(Percept("objective_tree"))
-        tree = percept.values[0]
-        self.change(percept, (tree,))
+        percept = self._percept("objective_tree")
+        tree = percept.values
+        self.change(percept, values=(tree,))
         return objective
 
+    # Carga do grafo e da árvore (por enquanto, de arquivos mockados em data/)
+
+    def loadKnowledgeGraph(self, agt, data: Mapping[str, Any]) -> KnowledgeGraph:
+        """Cria os conceitos e relações e sinaliza knowledge_graph_ready.
+
+        Domínio e confiança sempre começam em 0, mesmo que o arquivo traga outros valores.
+        """
+        for concept in data.get("concepts", []):
+            self.createConcept(agt, {**concept, "mastery": 0.0, "confidence": 0.0})
+        for relation in data.get("relations", []):
+            self.createRelation(agt, {**relation, "mastery": 0.0, "confidence": 0.0})
+        self._create_or_change("knowledge_graph_ready", True)
+        return self._percept("knowledge_graph").values
+
+    def loadObjectiveTree(self, agt, data: Mapping[str, Any]) -> ObjectiveTree:
+        """Monta a árvore de objetivos a partir do grafo já carregado."""
+        percept = self._percept("objective_tree")
+        tree = percept.values
+        tree.main_objective = str(data.get("main_objective", tree.main_objective))
+
+        def add(owner, spec: Mapping[str, Any]) -> None:
+            objective = owner.add_subobjective(
+                str(spec["description"]),
+                spec["kolb_phase"],
+                target_concepts=self._resolve_concepts(spec.get("target_concepts", [])),
+                target_relations=self._resolve_relations(spec.get("target_relations", [])),
+            )
+            for child in spec.get("children", []):
+                add(objective, child)
+
+        for spec in data.get("objectives", []):
+            add(tree, spec)
+        self.change(percept, values=(tree,))
+        return tree
+
     def updateObjectiveTree(self, agt, main_objective: str) -> ObjectiveTree:
-        percept = self.get(Percept("objective_tree"))
-        tree = percept.values[0]
+        percept = self._percept("objective_tree")
+        tree = percept.values
         tree.main_objective = main_objective
-        self.change(percept, (tree,))
+        self.change(percept, values=(tree,))
         return tree

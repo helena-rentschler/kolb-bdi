@@ -1,0 +1,58 @@
+"""Relevância para o objetivo e Lacuna: números calculados pelo código, sem LLM."""
+from collections.abc import Iterable
+
+from .KnowledgeGraph import Concept, Relation
+from .constants import CONFIDENCE_MIN, RELEVANCE_CONFIDENCE_FLOOR, RELEVANCE_LIMIAR
+
+Target = Concept | Relation
+
+
+def weight(target: Target) -> float:
+    """Conceitos importantes e pouco dominados pesam mais; domínio incerto pesa menos.
+
+    peso = importance × (1 − mastery) × (floor + (1 − floor) × confidence)
+    """
+    floor = RELEVANCE_CONFIDENCE_FLOOR
+    return (
+        target.importance
+        * (1 - target.mastery)
+        * (floor + (1 - floor) * target.confidence)
+    )
+
+
+def relevance_to_objective(
+    targets: Iterable[Target],
+    objective_targets: Iterable[Target],
+) -> float:
+    """Quanto os alvos de uma Evidência (ou Equívoco) coincidem com os do Objetivo atual.
+
+    relevância = Σ pesos dos alvos em comum com o objetivo ÷ Σ pesos dos alvos.
+    Sem alvos (ou com peso total 0), a relevância é 0.
+    """
+    unique = {id(t): t for t in targets}
+    total = sum(weight(t) for t in unique.values())
+    if total == 0:
+        return 0.0
+    in_objective = {id(t) for t in objective_targets}
+    shared = sum(weight(t) for key, t in unique.items() if key in in_objective)
+    return shared / total
+
+
+def is_off_topic(relevance: float) -> bool:
+    """Fora do assunto: relevância abaixo do limiar."""
+    return relevance < RELEVANCE_LIMIAR
+
+
+def lacuna(targets: Iterable[Target]) -> tuple[Target, ...]:
+    """Os alvos de menor Domínio entre os que têm Confiança suficiente.
+
+    Vazia quando nenhum alvo tem confiança ≥ CONFIDENCE_MIN: aí o tutor faz
+    uma pergunta de confirmação em vez de decompor. Empates no menor domínio
+    entram todos.
+    """
+    unique = {id(t): t for t in targets}
+    confident = [t for t in unique.values() if t.confidence >= CONFIDENCE_MIN]
+    if not confident:
+        return ()
+    lowest = min(t.mastery for t in confident)
+    return tuple(t for t in confident if abs(t.mastery - lowest) < 1e-9)

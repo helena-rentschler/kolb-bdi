@@ -6,11 +6,10 @@ class Evidence:
     def __init__(
         self,
         description: str,
-        result: str,
         type: MessageType,
         message: Message,
-        confidence: int,
         *,
+        fulfills_objective: bool | None = None,
         target_concepts: Iterable[Concept] = (),
         target_relations: Iterable[Relation] = (),
     ) -> None:
@@ -18,9 +17,9 @@ class Evidence:
             raise TypeError("Uma evidência precisa de uma Message.")
 
         self.description = description
-        self.result = result
+        # Preenchido pelo Orchestrator (L4): None enquanto não foi julgado.
+        self.fulfills_objective = fulfills_objective
         self.type = MessageType(type)
-        self.confidence = confidence
         self._message = message
         self.target_concepts = tuple(target_concepts)
         self.target_relations = tuple(target_relations)

@@ -1,0 +1,22 @@
+{
+  "concepts": [
+    {"id": "c1", "label": "lista de elementos comparáveis", "importance": 0.5},
+    {"id": "c2", "label": "comparação de elementos vizinhos", "importance": 0.9},
+    {"id": "c3", "label": "troca de elementos fora de ordem", "importance": 0.9},
+    {"id": "c4", "label": "passada pela lista", "importance": 0.8},
+    {"id": "c5", "label": "maior elemento chega ao fim a cada passada", "importance": 0.8},
+    {"id": "c6", "label": "parte ordenada no fim da lista", "importance": 0.6},
+    {"id": "c7", "label": "condição de parada: passada sem trocas", "importance": 0.8},
+    {"id": "c8", "label": "complexidade de tempo O(n²)", "importance": 0.6}
+  ],
+  "relations": [
+    {"id": "r1", "type": "decide", "concept_a_id": "c2", "concept_b_id": "c3", "importance": 0.9},
+    {"id": "r2", "type": "percorre_comparando", "concept_a_id": "c4", "concept_b_id": "c2", "importance": 0.8},
+    {"id": "r3", "type": "leva", "concept_a_id": "c4", "concept_b_id": "c5", "importance": 0.8},
+    {"id": "r4", "type": "forma", "concept_a_id": "c5", "concept_b_id": "c6", "importance": 0.6},
+    {"id": "r5", "type": "encurta", "concept_a_id": "c6", "concept_b_id": "c4", "importance": 0.5},
+    {"id": "r6", "type": "depende_de", "concept_a_id": "c7", "concept_b_id": "c3", "importance": 0.8},
+    {"id": "r7", "type": "determina", "concept_a_id": "c4", "concept_b_id": "c8", "importance": 0.6},
+    {"id": "r8", "type": "organiza", "concept_a_id": "c3", "concept_b_id": "c1", "importance": 0.5}
+  ]
+}

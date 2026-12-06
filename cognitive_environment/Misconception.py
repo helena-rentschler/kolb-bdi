@@ -8,7 +8,6 @@ class Misconception:
         description: str,
         importance: float,
         messages: Iterable[Message],
-        confidence: int,
         *,
         active: bool = True,
         age: int = 0,
@@ -25,7 +24,6 @@ class Misconception:
         self.importance = importance
         self.active = active
         self.age = age
-        self.confidence = confidence
         self.target_concepts = tuple(target_concepts)
         self.target_relations = tuple(target_relations)
 
