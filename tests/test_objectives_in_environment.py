@@ -160,3 +160,28 @@ def test_fulfilling_and_skipping_accept_the_objective_id(env):
     assert (first.status, second.status) == ("fulfilled", "skipped")
     with pytest.raises(KeyError):
         env.markObjectiveSkipped("Orchestrator", "o9999")
+
+
+def test_returning_from_a_clarification_goes_back_to_the_open_parent(env, denominador):
+    message = env.createMessage("Communicator", "denominador maior é fração maior", "User")
+    misconception = env.createMisconception(
+        "Tracker",
+        {"description": "denominador maior é fração maior", "importance": 0.8, "messages": [message.id],
+         "target_concepts": ["c1"]},
+    )
+    assert percept_value(env, "misconception_to_review") == message.id
+    parent = _objective(env, denominador)
+    clarification = env.createObjective(
+        "Orchestrator", "comparar 1/3 e 1/5", "EC", parent=parent,
+        target_concepts=[denominador], target_relations=[],
+        kind="clarification", misconception=misconception,
+    )
+    env.setCurrentObjective("Orchestrator", clarification)
+    assert percept_value(env, "current_goal_kind") == "clarification"
+
+    env.markObjectiveSkipped("Orchestrator", clarification)
+
+    assert env.returnToParentObjective("Orchestrator") is parent
+    assert percept_value(env, "current_goal_kind") == "normal"
+    with pytest.raises(ActionFailed):
+        env.returnToParentObjective("Orchestrator")
