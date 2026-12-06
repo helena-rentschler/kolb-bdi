@@ -8,6 +8,7 @@ class Misconception:
         description: str,
         importance: float,
         messages: Iterable[Message],
+        confidence: int,
         *,
         active: bool = True,
         age: int = 0,
@@ -24,6 +25,7 @@ class Misconception:
         self.importance = importance
         self.active = active
         self.age = age
+        self.confidence = confidence
         self.target_concepts = tuple(target_concepts)
         self.target_relations = tuple(target_relations)
 
@@ -35,3 +37,11 @@ class Misconception:
         if not isinstance(message, Message):
             raise TypeError("A mensagem deve ser uma instância de Message.")
         self._messages.append(message)
+
+    def replace_messages(self, messages: Iterable[Message]) -> None:
+        replacements = list(messages)
+        if not replacements:
+            raise ValueError("Uma misconception precisa de pelo menos uma mensagem.")
+        if any(not isinstance(message, Message) for message in replacements):
+            raise TypeError("Todas as mensagens devem ser instâncias de Message.")
+        self._messages = replacements

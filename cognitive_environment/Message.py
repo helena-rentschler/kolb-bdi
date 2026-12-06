@@ -9,5 +9,6 @@ class MessageType(str, Enum):
 
 @dataclass(eq=False)
 class Message:
+    id: int
     role: str
     content: str
