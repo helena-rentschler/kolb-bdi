@@ -27,7 +27,7 @@ def ask(llm, call_point=CallPoint.L4):
         message_id=7,
         prompt_name="fulfilment",
         version=1,
-        variables={"mensagem": "troquei os dois"},
+        variables={"mensagem": "somei os de baixo"},
     )
 
 
@@ -35,14 +35,14 @@ def test_a_plan_receives_a_validated_object_for_its_call_point(prompts_dir):
     llm = fake(
         prompts_dir,
         {
-            CallPoint.L4: {"fulfilled": True, "quote": "troquei"},
-            CallPoint.L5: Fulfilment(fulfilled=False, quote="os dois"),
+            CallPoint.L4: {"fulfilled": True, "quote": "somei"},
+            CallPoint.L5: Fulfilment(fulfilled=False, quote="os de baixo"),
         },
     )
 
-    assert ask(llm) == Fulfilment(fulfilled=True, quote="troquei")
-    assert ask(llm, CallPoint.L5) == Fulfilment(fulfilled=False, quote="os dois")
-    assert ask(llm) == Fulfilment(fulfilled=True, quote="troquei")
+    assert ask(llm) == Fulfilment(fulfilled=True, quote="somei")
+    assert ask(llm, CallPoint.L5) == Fulfilment(fulfilled=False, quote="os de baixo")
+    assert ask(llm) == Fulfilment(fulfilled=True, quote="somei")
 
 
 def test_the_eight_call_points_of_the_architecture_exist():

@@ -54,7 +54,7 @@ def ask(client, **options):
         message_id=1,
         prompt_name="fulfilment",
         version=1,
-        variables={"mensagem": "troquei"},
+        variables={"mensagem": "somei"},
         **options,
     )
 
@@ -66,7 +66,7 @@ def test_it_asks_ollama_for_the_form_as_a_json_schema(server, client_for):
     assert url == "http://localhost:11434/api/chat"
     assert body == {
         "model": "qwen3:8b",
-        "messages": [{"role": "user", "content": "Mensagem: troquei"}],
+        "messages": [{"role": "user", "content": "Mensagem: somei"}],
         "format": Fulfilment.model_json_schema(),
         "think": False,
         "stream": False,

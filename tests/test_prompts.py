@@ -10,7 +10,7 @@ def test_a_prompt_is_loaded_by_name_and_version(tmp_path):
     prompt = load_prompt("tracker", 2, tmp_path)
 
     assert prompt.id == "tracker_v2"
-    assert prompt.render({"mensagem": "troquei {a} por {b}"}) == "Versão dois: troquei {a} por {b}"
+    assert prompt.render({"mensagem": "dividi {a} por {b}"}) == "Versão dois: dividi {a} por {b}"
 
 
 def test_a_missing_variable_is_an_error(tmp_path):
