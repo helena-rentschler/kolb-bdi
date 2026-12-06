@@ -9,7 +9,7 @@ from .KnowledgeGraph import Concept, KnowledgeGraph, Relation
 from .Message import Message
 from .MetacognitiveProfile import MetacognitiveProfile
 from .Misconception import Misconception
-from .ObjectiveTree import Objective, ObjectiveTree
+from .ObjectiveTree import Objective, ObjectiveKind, ObjectiveTree
 
 class CognitiveEnvironment(Environment):
 
@@ -31,6 +31,7 @@ class CognitiveEnvironment(Environment):
         self.create(Percept("messages", []))
         self.create(Percept("misconceptions", []))
         self.create(Percept("evidences", []))
+        self.create(Percept("current_goal", None))
 
     def _percept(self, name: str) -> Percept:
         percept = self.get(Percept(name), ck_values=False)
@@ -467,24 +468,60 @@ class CognitiveEnvironment(Environment):
         parent: Objective | None = None,
         target_concepts: Iterable[Concept],
         target_relations: Iterable[Relation],
+        kind: ObjectiveKind = "normal",
+        misconception: Misconception | None = None,
     ) -> Objective:
         percept = self._percept("objective_tree")
         tree = percept.values
-        if parent is None:
-            objective = tree.add_subobjective(
-                description,
-                kolb_phase,
-                target_concepts=target_concepts,
-                target_relations=target_relations,
-            )
-        else:
-            objective = parent.add_subobjective(
-                description,
-                kolb_phase,
-                target_concepts=target_concepts,
-                target_relations=target_relations,
-            )
+        owner = tree if parent is None else parent
+        objective = owner.add_subobjective(
+            description,
+            kolb_phase,
+            target_concepts=target_concepts,
+            target_relations=target_relations,
+            kind=kind,
+            misconception=misconception,
+        )
         self.change(percept, values=(tree,))
+        return objective
+
+    def setCurrentObjective(self, agt, objective: Objective) -> Objective:
+        """Muda o Objetivo atual (current_goal)."""
+        if not objective.is_open:
+            raise ValueError("O objetivo atual precisa estar aberto.")
+        self.change(self._percept("current_goal"), values=(objective,))
+        return objective
+
+    def markObjectiveFulfilled(self, agt, objective: Objective) -> Objective:
+        """Objetivo cumprido (julgado pelo LLM, L4/L5).
+
+        O domínio dos alvos sobe (α) e a confiança sobe (γ). Se for um
+        Subobjetivo de esclarecimento, o equívoco dele fica resolvido.
+        """
+        self._close_objective(objective, "fulfilled")
+        graph_percept = self._percept("knowledge_graph")
+        graph = graph_percept.values
+        for target in objective.targets:
+            graph.raise_mastery(target)
+            graph.add_evidence(target)
+        self.change(graph_percept, values=(graph,))
+
+        if objective.kind == "clarification" and objective.misconception is not None:
+            objective.misconception.active = False
+            misconceptions = self._percept("misconceptions")
+            self.change(misconceptions, values=(list(misconceptions.values),))
+        return objective
+
+    def markObjectiveSkipped(self, agt, objective: Objective) -> Objective:
+        """Objetivo pulado: o aluno pediu para encerrar sem cumprir. Não mexe no grafo."""
+        return self._close_objective(objective, "skipped")
+
+    def _close_objective(self, objective: Objective, status: str) -> Objective:
+        if not objective.is_open:
+            raise ValueError(f"O objetivo já está encerrado ({objective.status}).")
+        objective.status = status
+        tree = self._percept("objective_tree")
+        self.change(tree, values=(tree.values,))
         return objective
 
     def updateObjective(
