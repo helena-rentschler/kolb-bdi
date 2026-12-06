@@ -27,7 +27,8 @@ class Tracker(Agent):
         *,
         llm: LLMClient,
     ) -> None:
-        super().__init__(agent_name)
+        # Um por vez: a carga precisa estar registrada antes da evidência que dispara o julgamento.
+        super().__init__(agent_name, max_intentions=1)
         self.llm = llm
         self.add(Belief("subject", subject, adds_event=False))
         self.add(Belief("reflection_samples", 0, adds_event=False))
@@ -108,17 +109,6 @@ class Tracker(Agent):
 
         self.add(
             Goal(
-                "record_evidence",
-                (
-                    message_id,
-                    output.message_type.value,
-                    tuple(output.concept_ids),
-                    tuple(output.relation_ids),
-                ),
-            )
-        )
-        self.add(
-            Goal(
                 "record_cognitive_load",
                 (
                     message_id,
@@ -147,6 +137,17 @@ class Tracker(Agent):
                     ),
                 )
             )
+        self.add(
+            Goal(
+                "record_evidence",
+                (
+                    message_id,
+                    output.message_type.value,
+                    tuple(output.concept_ids),
+                    tuple(output.relation_ids),
+                ),
+            )
+        )
 
     @pl(failure, Goal("interpret_message", Any))
     def message_not_interpreted(self, src, message_id) -> None:
