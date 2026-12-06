@@ -1,15 +1,7 @@
 from maspy import *
 
-from cognitive_environment.ObjectiveTree import Objective
+from cognitive_environment.CognitiveEnvironment import ENV_NAME
 from cognitive_environment.mock_data import load_mock
-
-
-def first_open_leaf(objective: Objective) -> Objective:
-    """Desce pelos primeiros filhos abertos até um objetivo sem filhos abertos."""
-    for child in objective.children:
-        if child.is_open:
-            return first_open_leaf(child)
-    return objective
 
 
 class Orchestrator(Agent):
@@ -17,27 +9,43 @@ class Orchestrator(Agent):
 
     def __init__(self, agent_name: str = "Orchestrator", subject: str = "bubble_sort") -> None:
         super().__init__(agent_name)
-        self.subject = subject
+        self.add(Belief("subject", subject, adds_event=False))
 
-    @pl(gain, Belief("knowledge_graph_ready", Any))
-    def build_objective_tree(self, src, ready) -> None:
+    # Início da sessão
+
+    @pl(gain, Belief("knowledge_graph_ready", Any, ENV_NAME), Belief("subject", Any))
+    def build_objective_tree(self, src, ready, subject) -> None:
         # Por enquanto a árvore vem mockada em data/. Depois: L2, gerada pelo LLM.
-        tree = self.loadObjectiveTree(load_mock(self.subject, "objective_tree"))
+        self.loadObjectiveTree(load_mock(subject, "objective_tree"))
+        self.add(Goal("select_first_objective"))
+
+    @pl(gain, Goal("select_first_objective"))
+    def select_first_objective(self, src) -> None:
         # O primeiro objetivo é sempre o da fase EC.
-        self.setCurrentObjective(first_open_leaf(tree.children[0]))
+        self.selectFirstObjective()
         # TODO: mandar o compose Goal (kind new_objective) ao Facilitator da fase EC.
 
-    @pl(gain, Belief("finish_request", Any))
-    def skip_current_objective(self, src, requested) -> None:
-        tree = self.get(Belief("objective_tree", Any), ck_src=False).values
-        current = self.get(Belief("current_goal", Any), ck_src=False).values
-        self.clearFinishRequest()
-        if current is None:
-            return  # Ainda não há Objetivo atual para pular.
-        self.markObjectiveSkipped(current)
+    # Pedido de encerrar o Objetivo atual (Objetivo pulado)
 
-        following = tree.next_open_sibling(current)
-        if following is not None:
-            # Select next Kolb Phase
-            self.setCurrentObjective(first_open_leaf(following))
-        # TODO: sem irmão aberto, subir na árvore; mandar o compose Goal (kind skipped).
+    @pl(gain, Belief("finish_request", Any, ENV_NAME), Belief("current_goal", Any, ENV_NAME))
+    def skip_current_objective(self, src, requested, current) -> None:
+        self.markObjectiveSkipped(current)
+        self.clearFinishRequest()
+        self.add(Goal("select_next_kolb_phase"))
+
+    @pl(gain, Belief("finish_request", Any, ENV_NAME), ~Belief("current_goal", Any, ENV_NAME))
+    def ignore_finish_request(self, src, requested) -> None:
+        # Ainda não há Objetivo atual para pular.
+        self.clearFinishRequest()
+
+    # Select next Kolb Phase
+
+    @pl(gain, Goal("select_next_kolb_phase"))
+    def select_next_kolb_phase(self, src) -> None:
+        self.selectNextKolbPhase()
+        # TODO: mandar o compose Goal (kind skipped) ao Facilitator da nova fase.
+
+    @pl(failure, Goal("select_next_kolb_phase"))
+    def no_next_kolb_phase(self, src) -> None:
+        # TODO: sem irmão aberto, subir na árvore para o próximo objetivo.
+        self.print("Não há próxima fase aberta neste ramo.")
