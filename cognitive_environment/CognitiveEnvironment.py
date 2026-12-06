@@ -589,6 +589,41 @@ class CognitiveEnvironment(Environment):
         self.change(percept, values=(tree,))
         return objective
 
+    # Carga do grafo e da árvore (por enquanto, de arquivos mockados em data/)
+
+    def loadKnowledgeGraph(self, agt, data: Mapping[str, Any]) -> KnowledgeGraph:
+        """Cria os conceitos e relações e sinaliza knowledge_graph_ready.
+
+        Domínio e confiança sempre começam em 0, mesmo que o arquivo traga outros valores.
+        """
+        for concept in data.get("concepts", []):
+            self.createConcept(agt, {**concept, "mastery": 0.0, "confidence": 0.0})
+        for relation in data.get("relations", []):
+            self.createRelation(agt, {**relation, "mastery": 0.0, "confidence": 0.0})
+        self._create_or_change("knowledge_graph_ready", True)
+        return self._percept("knowledge_graph").values
+
+    def loadObjectiveTree(self, agt, data: Mapping[str, Any]) -> ObjectiveTree:
+        """Monta a árvore de objetivos a partir do grafo já carregado."""
+        percept = self._percept("objective_tree")
+        tree = percept.values
+        tree.main_objective = str(data.get("main_objective", tree.main_objective))
+
+        def add(owner, spec: Mapping[str, Any]) -> None:
+            objective = owner.add_subobjective(
+                str(spec["description"]),
+                spec["kolb_phase"],
+                target_concepts=self._resolve_concepts(spec.get("target_concepts", [])),
+                target_relations=self._resolve_relations(spec.get("target_relations", [])),
+            )
+            for child in spec.get("children", []):
+                add(objective, child)
+
+        for spec in data.get("objectives", []):
+            add(tree, spec)
+        self.change(percept, values=(tree,))
+        return tree
+
     def updateObjectiveTree(self, agt, main_objective: str) -> ObjectiveTree:
         percept = self._percept("objective_tree")
         tree = percept.values
