@@ -39,7 +39,7 @@ def test_evidence_and_misconception_have_no_confidence_of_their_own(env):
 
     evidence = env.createEvidence(
         "Tracker",
-        {"description": "resposta", "result": "", "type": "Answer", "message": message.id},
+        {"description": "resposta", "type": "Answer", "message": message.id},
     )
     misconception = env.createMisconception(
         "Tracker",
@@ -48,3 +48,16 @@ def test_evidence_and_misconception_have_no_confidence_of_their_own(env):
 
     assert not hasattr(evidence, "confidence")
     assert not hasattr(misconception, "confidence")
+
+
+def test_evidence_starts_unjudged_and_records_whether_it_fulfills_the_objective(env):
+    message = env.createMessage("Communicator", "troca quando o da esquerda é maior", "User")
+    evidence = env.createEvidence(
+        "Tracker", {"description": "resposta", "type": "Answer", "message": message.id}
+    )
+    assert evidence.fulfills_objective is None
+
+    evidence.fulfills_objective = True
+    env.updateEvidence("Orchestrator", evidence)
+
+    assert env._percept("evidences").values[0].fulfills_objective is True

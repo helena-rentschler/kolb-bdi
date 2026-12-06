@@ -264,7 +264,7 @@ class CognitiveEnvironment(Environment):
         if not isinstance(evidence, Mapping):
             raise TypeError("Evidence deve ser uma Evidence ou um objeto/dicionário.")
 
-        required = ("description", "result", "type", "message")
+        required = ("description", "type", "message")
         missing = [field for field in required if field not in evidence]
         if missing:
             raise ValueError(
@@ -273,9 +273,9 @@ class CognitiveEnvironment(Environment):
 
         return Evidence(
             str(evidence["description"]),
-            str(evidence["result"]),
             evidence["type"],
             self._resolve_message(evidence["message"]),
+            fulfills_objective=evidence.get("fulfills_objective"),
             target_concepts=self._resolve_concepts(evidence.get("target_concepts", [])),
             target_relations=self._resolve_relations(evidence.get("target_relations", [])),
         )
