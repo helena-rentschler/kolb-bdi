@@ -32,6 +32,8 @@ class CognitiveEnvironment(Environment):
         self.create(Percept("misconceptions", []))
         self.create(Percept("evidences", []))
         self.create(Percept("current_goal", None))
+        self.create(Percept("insistance_counter", 0))
+        self.create(Percept("offtopic_counter", 0))
 
     def _percept(self, name: str) -> Percept:
         percept = self.get(Percept(name), ck_values=False)
@@ -490,7 +492,50 @@ class CognitiveEnvironment(Environment):
         if not objective.is_open:
             raise ValueError("O objetivo atual precisa estar aberto.")
         self.change(self._percept("current_goal"), values=(objective,))
+        self._set_counter("insistance_counter", 0)
+        self._set_counter("offtopic_counter", 0)
         return objective
+
+    # Sessão
+
+    def setLearningIntent(self, agt, text: str) -> str:
+        """A primeira mensagem do aluno: o que ele quer aprender. O Tracker percebe e cria o grafo."""
+        self._create_or_change("learning_intent", text)
+        return text
+
+    def setFinishRequest(self, agt) -> None:
+        """O aluno pediu para encerrar o Objetivo atual. O Orchestrator percebe e o marca como pulado."""
+        self._create_or_change("finish_request", True)
+
+    def clearFinishRequest(self, agt) -> None:
+        percept = self.get(Percept("finish_request"), ck_values=False)
+        if percept is not None:
+            self.delete(percept)
+
+    def _create_or_change(self, name: str, value: Any) -> None:
+        percept = self.get(Percept(name), ck_values=False)
+        if percept is None:
+            self.create(Percept(name, value))
+        else:
+            self.change(percept, values=(value,))
+
+    # Contadores (zeram quando o Objetivo atual muda)
+
+    def incrementInsistance(self, agt) -> int:
+        """Mensagem no assunto que não cumpre o Objetivo atual."""
+        return self._set_counter("insistance_counter", self._percept("insistance_counter").values + 1)
+
+    def incrementOfftopic(self, agt) -> int:
+        """Mensagem Fora do assunto."""
+        return self._set_counter("offtopic_counter", self._percept("offtopic_counter").values + 1)
+
+    def resetOfftopic(self, agt) -> int:
+        """Uma resposta no assunto zera o contador de fora do assunto."""
+        return self._set_counter("offtopic_counter", 0)
+
+    def _set_counter(self, name: str, value: int) -> int:
+        self.change(self._percept(name), values=(value,))
+        return value
 
     def markObjectiveFulfilled(self, agt, objective: Objective) -> Objective:
         """Objetivo cumprido (julgado pelo LLM, L4/L5).
