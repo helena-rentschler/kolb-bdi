@@ -1,8 +1,11 @@
 import itertools
+import time
+from functools import cache
 
 import pytest
 
 from cognitive_environment.CognitiveEnvironment import CognitiveEnvironment
+from cognitive_environment.mock_data import load_mock
 
 _names = itertools.count()
 
@@ -14,3 +17,12 @@ def env() -> CognitiveEnvironment:
 
 def percept_value(environment: CognitiveEnvironment, name: str):
     return environment._percept(name).values
+
+
+@cache
+def first_ec_objective():
+    """O primeiro objetivo EC da árvore de frações, montado fora dos agentes."""
+    env = CognitiveEnvironment(f"unit_{time.monotonic_ns()}", user_id="aluno")
+    env.loadKnowledgeGraph("Tracker", load_mock("fracoes", "knowledge_graph"))
+    env.loadObjectiveTree("Orchestrator", load_mock("fracoes", "objective_tree"))
+    return env.selectFirstObjective("Orchestrator")
