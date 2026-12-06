@@ -7,7 +7,7 @@ from cognitive_environment.mock_data import load_mock
 class Tracker(Agent):
     """Interpreta as mensagens do aluno e mantém o grafo de conhecimento."""
 
-    def __init__(self, agent_name: str = "Tracker", subject: str = "bubble_sort") -> None:
+    def __init__(self, agent_name: str = "Tracker", subject: str = "fracoes") -> None:
         super().__init__(agent_name)
         self.add(Belief("subject", subject, adds_event=False))
 

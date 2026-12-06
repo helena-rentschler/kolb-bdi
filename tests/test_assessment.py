@@ -15,15 +15,15 @@ def test_weight_follows_the_formula():
 
 
 def test_relevance_is_the_share_of_weight_inside_the_objective():
-    troca, parada, recursao = concept("troca"), concept("parada"), concept("recursao")
+    denominador, numerador, porcentagem = concept("denominador"), concept("numerador"), concept("porcentagem")
 
-    assert relevance_to_objective([troca, parada], [troca, parada]) == 1.0
-    assert relevance_to_objective([troca, recursao], [troca]) == pytest.approx(0.5)
-    assert relevance_to_objective([recursao], [troca]) == 0.0
+    assert relevance_to_objective([denominador, numerador], [denominador, numerador]) == 1.0
+    assert relevance_to_objective([denominador, porcentagem], [denominador]) == pytest.approx(0.5)
+    assert relevance_to_objective([porcentagem], [denominador]) == 0.0
 
 
 def test_a_message_with_no_targets_has_zero_relevance_and_is_off_topic():
-    relevance = relevance_to_objective([], [concept("troca")])
+    relevance = relevance_to_objective([], [concept("denominador")])
     assert relevance == 0.0
     assert is_off_topic(relevance)
 

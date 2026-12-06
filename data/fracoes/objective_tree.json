@@ -1,0 +1,53 @@
+{
+  "main_objective": "Entender e operar com frações",
+  "objectives": [
+    {
+      "description": "Viver a divisão de um todo em partes iguais",
+      "kolb_phase": "EC",
+      "target_concepts": ["c1", "c2", "c3"],
+      "target_relations": ["r1", "r2"],
+      "children": [
+        {"description": "Dividir uma pizza em 4 partes iguais, comer 3 e dizer que fração foi comida", "kolb_phase": "EC", "target_concepts": ["c2", "c3"], "target_relations": ["r1"]},
+        {"description": "Dizer o que o 3 e o 4 de 3/4 contaram na pizza", "kolb_phase": "OR", "target_concepts": ["c2", "c3"], "target_relations": ["r1"]},
+        {"description": "Formular o que o numerador e o denominador significam", "kolb_phase": "CA", "target_concepts": ["c2", "c3", "c1"], "target_relations": ["r1", "r2"]},
+        {"description": "Representar 2/5 de uma barra de chocolate e explicar a escolha", "kolb_phase": "EA", "target_concepts": ["c1", "c2", "c3"], "target_relations": ["r1", "r2"]}
+      ]
+    },
+    {
+      "description": "Observar frações diferentes que representam a mesma quantidade",
+      "kolb_phase": "OR",
+      "target_concepts": ["c4", "c1", "c5"],
+      "target_relations": ["r3", "r4"],
+      "children": [
+        {"description": "Pintar 1/2 e 2/4 de duas barras iguais e comparar as partes pintadas", "kolb_phase": "EC", "target_concepts": ["c4", "c1"], "target_relations": ["r3"]},
+        {"description": "Notar o que aconteceu com o numerador e o denominador de 1/2 para 2/4", "kolb_phase": "OR", "target_concepts": ["c4"], "target_relations": ["r3"]},
+        {"description": "Formular uma regra para obter frações equivalentes e para simplificar", "kolb_phase": "CA", "target_concepts": ["c4", "c5"], "target_relations": ["r3", "r4"]},
+        {"description": "Simplificar 6/8 e conferir com um desenho", "kolb_phase": "EA", "target_concepts": ["c5", "c4"], "target_relations": ["r4"]}
+      ]
+    },
+    {
+      "description": "Conceituar como comparar frações",
+      "kolb_phase": "CA",
+      "target_concepts": ["c6", "c7", "c3"],
+      "target_relations": ["r5", "r6", "r8"],
+      "children": [
+        {"description": "Decidir quem comeu mais: 1/3 ou 1/5 de pizzas do mesmo tamanho", "kolb_phase": "EC", "target_concepts": ["c6", "c3"], "target_relations": ["r8"]},
+        {"description": "Notar por que um denominador maior dá partes menores", "kolb_phase": "OR", "target_concepts": ["c3", "c6"], "target_relations": ["r8"]},
+        {"description": "Formular como comparar frações de denominadores diferentes usando um denominador comum", "kolb_phase": "CA", "target_concepts": ["c6", "c7"], "target_relations": ["r5", "r6"]},
+        {"description": "Comparar 2/3 e 3/4 e justificar a resposta", "kolb_phase": "EA", "target_concepts": ["c6", "c7"], "target_relations": ["r5"]}
+      ]
+    },
+    {
+      "description": "Experimentar somas e subtrações de frações",
+      "kolb_phase": "EA",
+      "target_concepts": ["c8", "c7"],
+      "target_relations": ["r7", "r6"],
+      "children": [
+        {"description": "Juntar 1/2 e 1/4 de uma barra e dizer quanto da barra ficou", "kolb_phase": "EC", "target_concepts": ["c8", "c7"], "target_relations": ["r7"]},
+        {"description": "Notar por que 1/2 + 1/4 não é 2/6", "kolb_phase": "OR", "target_concepts": ["c8"], "target_relations": ["r7"]},
+        {"description": "Formular a regra para somar e subtrair frações de denominadores diferentes", "kolb_phase": "CA", "target_concepts": ["c8", "c7"], "target_relations": ["r7", "r6"]},
+        {"description": "Resolver 2/3 − 1/6 e conferir com um desenho", "kolb_phase": "EA", "target_concepts": ["c8", "c7"], "target_relations": ["r7", "r6"]}
+      ]
+    }
+  ]
+}

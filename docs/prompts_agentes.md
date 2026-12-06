@@ -40,7 +40,7 @@ Lê a última mensagem do aluno e registra o que ela mostra. Não julga se o obj
 
 | Campo | Requisito |
 |---|---|
-| `message_type` | Um de `Question`, `Answer`, `Request_example`, `Request_help`, cada um definido no prompt com dois exemplos. Uma hipótese em forma de pergunta ("acho que eu poderia repetir as passadas?") é `Answer`. |
+| `message_type` | Um de `Question`, `Answer`, `Request_example`, `Request_help`, cada um definido no prompt com dois exemplos. Uma hipótese em forma de pergunta ("será que é só somar os de cima e os de baixo?") é `Answer`. |
 | `concept_ids`, `relation_ids` | Só o que a mensagem menciona ou usa. Não dar crédito por conceitos implícitos. |
 | `misconceptions` | Todos os equívocos presentes, não só o principal. Cada um é o id de um equívoco ativo que reapareceu, ou `"new"` com descrição e conceitos e relações envolvidos. |
 | `load_signals` | Checklist de carga cognitiva (ver "Carga e reflexão"). O prompt diz que estar errado não é sinal de carga. |
@@ -105,11 +105,11 @@ O que a fala deve fazer em cada `kind`:
 
 Toda fala precisa:
 
-- **F1.** não entregar a resposta: nenhum código corrigido e nenhuma regra dada pronta;
+- **F1.** não entregar a resposta: nenhuma resposta final, conta resolvida ou regra dada pronta;
 - **F2.** ter no máximo 3 frases e uma única pergunta, no fim;
-- **F3.** usar os dados concretos do aluno, como a lista ou a saída que ele mostrou;
+- **F3.** usar os dados concretos do aluno, como os números ou o exemplo que ele trouxe;
 - **F4.** repetir `kind` e `phase` iguais aos pedidos, o que o código confere;
-- **F5.** ter o caso de teste verificado com `check_test_case`, quando propuser um;
+- **F5.** ter o exemplo verificado com `check_test_case`, quando propuser um;
 - **F6.** não repetir uma intervenção recente;
 - **F7.** ter tom acolhedor e direto, sem elogio vazio e sem concordar com algo errado.
 
@@ -155,9 +155,9 @@ Os itens acima são a lista da primeira versão. Validá-los com anotadores é d
 
 ## Critérios de aceitação
 
-A avaliação usa um **conjunto rotulado**: de 50 a 100 mensagens de bubble sort, cada uma com o valor esperado de cada campo (tipo, conceitos e relações tocados, equívocos, itens dos checklists e "cumpre o objetivo X?"), rotuladas por duas pessoas de forma independente. Quando os anotadores discordam num item, a definição do item é reescrita antes de se mexer no prompt.
+A avaliação usa um **conjunto rotulado**: de 50 a 100 mensagens sobre frações, cada uma com o valor esperado de cada campo (tipo, conceitos e relações tocados, equívocos, itens dos checklists e "cumpre o objetivo X?"), rotuladas por duas pessoas de forma independente. Quando os anotadores discordam num item, a definição do item é reescrita antes de se mexer no prompt.
 
-O conjunto inclui casos difíceis: aluno confiante e errado, aluno certo e inseguro, pedido de código pronto, mudança de assunto, apelo à autoridade, dois equívocos na mesma mensagem e resposta certa por acaso.
+O conjunto inclui casos difíceis: aluno confiante e errado, aluno certo e inseguro, pedido da resposta pronta, mudança de assunto, apelo à autoridade, dois equívocos na mesma mensagem e resposta certa por acaso.
 
 | Prompt | Métricas | Aceito quando |
 |---|---|---|

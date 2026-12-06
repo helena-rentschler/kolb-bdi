@@ -4,7 +4,9 @@ Este documento descreve como o tutor funciona: o que ele tenta fazer com o aluno
 
 ## A ideia
 
-O tutor conduz o aluno por um assunto, como o bubble sort, seguindo o ciclo de aprendizagem de Kolb. Em vez de explicar o conteúdo, ele propõe objetivos pequenos e faz o aluno passar por quatro fases para cada um: viver o problema (Experiência Concreta, EC), observar o que aconteceu (Observação Reflexiva, OR), formular a regra (Conceitualização Abstrata, CA) e testá-la num caso novo (Experimentação Ativa, EA).
+O tutor conduz o aluno por um assunto, como frações, seguindo o ciclo de aprendizagem de Kolb. Em vez de explicar o conteúdo, ele propõe objetivos pequenos e faz o aluno passar por quatro fases para cada um: viver o problema (Experiência Concreta, EC), observar o que aconteceu (Observação Reflexiva, OR), formular a regra (Conceitualização Abstrata, CA) e testá-la num caso novo (Experimentação Ativa, EA).
+
+O tutor é feito para conceitos de ensino fundamental e, no máximo, médio. A conversa é só em texto: o aluno não envia código, e o tutor não executa nada que o aluno escreva.
 
 O sistema é um conjunto de agentes BDI escritos em MASPY. Eles compartilham um ambiente cognitivo que guarda o que o tutor sabe sobre o aluno e sobre o assunto. Um modelo de linguagem local, o `qwen3:8b` via Ollama, entra em pontos específicos para fazer o que agentes simbólicos não fazem bem: ler o texto do aluno, julgar se uma resposta está correta e escrever a fala do tutor.
 
@@ -14,11 +16,11 @@ A divisão de trabalho é o princípio central do projeto. **O LLM interpreta, j
 
 O ambiente guarda duas estruturas principais.
 
-O **grafo de conhecimento** descreve o assunto em conceitos e relações. No bubble sort, por exemplo, há conceitos como "comparação de vizinhos", "troca de elementos fora de ordem" e "condição de parada", ligados por relações como "a comparação decide a troca". Cada conceito e cada relação tem uma importância para o assunto e dois números sobre o aluno: o **Domínio**, que diz quanto o aluno sabe daquilo, e a **Confiança**, que diz quanto o tutor confia nessa estimativa. É a única confiança do modelo; evidências e equívocos não têm confiança própria.
+O **grafo de conhecimento** descreve o assunto em conceitos e relações. Em frações, por exemplo, há conceitos como "numerador", "denominador" e "frações equivalentes", ligados por relações como "o numerador conta partes do denominador". Cada conceito e cada relação tem uma importância para o assunto e dois números sobre o aluno: o **Domínio**, que diz quanto o aluno sabe daquilo, e a **Confiança**, que diz quanto o tutor confia nessa estimativa. É a única confiança do modelo; evidências e equívocos não têm confiança própria.
 
 A **árvore de objetivos** organiza o que o aluno deve aprender. Cada nó é um **Objetivo de aprendizagem** com exatamente uma Fase de Kolb e ligado a conceitos e relações do grafo. Em operação normal, um objetivo com filhos tem quatro, um por fase, de modo que o ciclo de Kolb se repete em cada nível. Durante a sessão, o tutor pode criar subobjetivos extras, de um a quatro por vez, para lidar com dificuldades. O objetivo em que a sessão está é o **Objetivo atual**.
 
-Por enquanto o grafo e a árvore de bubble sort são escritos à mão e carregados de arquivos. A geração dos dois pelo LLM, a partir do que o aluno diz que quer aprender, está em teste e entra depois.
+Por enquanto o grafo e a árvore de frações são escritos à mão e carregados de arquivos. A geração dos dois pelo LLM, a partir do que o aluno diz que quer aprender, está em teste e entra depois.
 
 Além disso, o ambiente guarda as mensagens da conversa, as **Evidências** tiradas de cada uma, os **Equívocos** do aluno e os perfis cognitivo e metacognitivo (carga cognitiva e profundidade de reflexão). Um equívoco é sempre de um aluno específico: não existe um catálogo de erros comuns.
 
@@ -72,7 +74,7 @@ O aluno pode pedir para encerrar o objetivo atual. A interface sinaliza o pedido
 
 Toda resposta ao aluno é escrita por um **Facilitator**. Há um para cada Fase de Kolb, como no projeto original, cada um com o seu próprio prompt. O Orchestrator manda ao facilitador da fase um pedido de redação que diz que tipo de intervenção é necessária (apresentar um objetivo novo, insistir, reorientar, confirmar, esclarecer um equívoco, aliviar a carga, reforçar, confirmar um objetivo pulado ou atender um pedido livre), junto com o objetivo, o foco e o histórico recente.
 
-A fala deve fazer o aluno pensar, sem entregar a resposta: no máximo três frases, uma única pergunta no fim, usando os dados concretos que o próprio aluno mostrou. Se propuser um caso de teste, ele é verificado por uma ferramenta antes de ir para o aluno. O tom é acolhedor e direto, sem elogio vazio e sem concordar com algo errado, mesmo quando o aluno apela para a autoridade de um professor.
+A fala deve fazer o aluno pensar, sem entregar a resposta: no máximo três frases, uma única pergunta no fim, usando os dados concretos que o próprio aluno mostrou. Se propuser um exemplo para o aluno testar a ideia, ele é verificado por uma ferramenta antes de ir para o aluno. O tom é acolhedor e direto, sem elogio vazio e sem concordar com algo errado, mesmo quando o aluno apela para a autoridade de um professor.
 
 ## Os pontos em que o LLM entra
 
@@ -120,7 +122,7 @@ O diagrama de atividades mostra o sistema numa visão geral. Tudo o que está ne
 
 ## Onde a implementação está
 
-A primeira implementação entrou na `main` pelo PR [helena-rentschler/kolb-bdi#1](https://github.com/helena-rentschler/kolb-bdi/pull/1). Ela corrige o ambiente, que na versão anterior não conseguia ler nem gravar percepções, e implementa o modelo descrito aqui: domínio e confiança, relevância e lacuna, estados e tipos de objetivo, a intenção de aprendizagem, o pedido para encerrar, os contadores e o grafo e a árvore de bubble sort. O início da sessão já funciona de ponta a ponta com os três primeiros agentes: a intenção gera o grafo, a árvore é montada, o primeiro objetivo EC é escolhido, e pedidos para encerrar avançam pelas fases.
+A primeira implementação entrou na `main` pelo PR [helena-rentschler/kolb-bdi#1](https://github.com/helena-rentschler/kolb-bdi/pull/1). Ela corrige o ambiente, que na versão anterior não conseguia ler nem gravar percepções, e implementa o modelo descrito aqui: domínio e confiança, relevância e lacuna, estados e tipos de objetivo, a intenção de aprendizagem, o pedido para encerrar, os contadores e o grafo e a árvore do assunto de exemplo (bubble sort no PR; depois trocado por frações, em `data/fracoes/`). O início da sessão já funciona de ponta a ponta com os três primeiros agentes: a intenção gera o grafo, a árvore é montada, o primeiro objetivo EC é escolhido, e pedidos para encerrar avançam pelas fases.
 
 Algumas escolhas foram feitas no código e ainda precisam do aval do grupo. A lacuna considera só os conceitos com o menor domínio, e não os k mais fracos. Um objetivo precisa de pelo menos um conceito ou uma relação, e não dos dois. Um equívoco só fica resolvido quando o subobjetivo de esclarecimento é cumprido, não quando é pulado. E o primeiro objetivo da sessão é o primeiro objetivo da fase EC no nível mais baixo da árvore.
 

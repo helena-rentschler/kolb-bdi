@@ -3,13 +3,13 @@ from cognitive_environment.mock_data import load_mock
 from tests.conftest import percept_value
 
 
-def _load_bubble_sort(env):
-    env.loadKnowledgeGraph("Tracker", load_mock("bubble_sort", "knowledge_graph"))
-    return env.loadObjectiveTree("Orchestrator", load_mock("bubble_sort", "objective_tree"))
+def _load_fracoes(env):
+    env.loadKnowledgeGraph("Tracker", load_mock("fracoes", "knowledge_graph"))
+    return env.loadObjectiveTree("Orchestrator", load_mock("fracoes", "objective_tree"))
 
 
-def test_bubble_sort_graph_loads_with_zero_mastery_and_confidence(env):
-    env.loadKnowledgeGraph("Tracker", load_mock("bubble_sort", "knowledge_graph"))
+def test_fracoes_graph_loads_with_zero_mastery_and_confidence(env):
+    env.loadKnowledgeGraph("Tracker", load_mock("fracoes", "knowledge_graph"))
 
     graph = percept_value(env, "knowledge_graph")
 
@@ -18,8 +18,8 @@ def test_bubble_sort_graph_loads_with_zero_mastery_and_confidence(env):
     assert percept_value(env, "knowledge_graph_ready") is True
 
 
-def test_bubble_sort_tree_has_four_phases_with_four_children_each(env):
-    tree = _load_bubble_sort(env)
+def test_fracoes_tree_has_four_phases_with_four_children_each(env):
+    tree = _load_fracoes(env)
 
     assert [o.kolb_phase for o in tree.children] == ["EC", "OR", "CA", "EA"]
     for objective in tree.children:
@@ -28,7 +28,7 @@ def test_bubble_sort_tree_has_four_phases_with_four_children_each(env):
 
 
 def test_tree_targets_are_the_graph_objects(env):
-    tree = _load_bubble_sort(env)
+    tree = _load_fracoes(env)
     graph = percept_value(env, "knowledge_graph")
 
     first = tree.children[0].children[0]

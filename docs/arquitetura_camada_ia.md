@@ -8,7 +8,7 @@ O LLM nunca escolhe a próxima fase de Kolb, o próximo objetivo ou o momento de
 
 O LLM sempre devolve um formulário validado por JSON Schema, nunca texto livre para o código interpretar. Os números do modelo do aluno (**Domínio**, **Confiança** e **Relevância para o objetivo**) são calculados pelo código a partir dessas respostas.
 
-Cada chamada é montada do zero a partir do estado do ambiente: o objetivo atual, os conceitos e relações, os equívocos do aluno e as últimas mensagens. Não há uma conversa longa e livre com o modelo. Reinjetar as regras a cada turno combate a deriva de alinhamento ao longo da sessão, e julgar contra o objetivo explícito (e contra a execução real do código, quando houver) combate a bajulação.
+Cada chamada é montada do zero a partir do estado do ambiente: o objetivo atual, os conceitos e relações, os equívocos do aluno e as últimas mensagens. Não há uma conversa longa e livre com o modelo. Reinjetar as regras a cada turno combate a deriva de alinhamento ao longo da sessão, e julgar contra o objetivo explícito combate a bajulação.
 
 O modelo é o `qwen3:8b`, servido pelo Ollama.
 
@@ -27,7 +27,7 @@ São oito pontos de chamada, tirados do diagrama de atividades:
 | L7 | Orchestrator | `invoke llm and choose facilitator based on message only` | Para uma mensagem que não é resposta, escolhe o facilitador | fase de Kolb |
 | L8 | Facilitator | `formulate answer` | Redige a intervenção | texto + metadados |
 
-Por enquanto, o grafo e a árvore de bubble sort são escritos à mão e carregados de arquivos, então L1 e L2 ainda não são chamados. A interpretação (L3) e o julgamento (L4) ficam em chamadas separadas: interpretar é papel do Tracker, e decidir se um objetivo foi cumprido é gestão de objetivos, papel do Orchestrator.
+Por enquanto, o grafo e a árvore de frações são escritos à mão e carregados de arquivos, então L1 e L2 ainda não são chamados. A interpretação (L3) e o julgamento (L4) ficam em chamadas separadas: interpretar é papel do Tracker, e decidir se um objetivo foi cumprido é gestão de objetivos, papel do Orchestrator.
 
 Não usam LLM, porque são cálculo do código: a relevância, a lacuna, os contadores de **Insistência** e de mensagens fora do assunto, a atualização de domínio e confiança, e o encaminhamento de mensagens feito pelo Communicator.
 
@@ -163,18 +163,17 @@ O RAG serve para dar ao LLM material confiável e fechado, não para trazer teor
 | Grafo do assunto | conceitos e relações, com importância | Tracker (L1) |
 | Exemplos de intervenção (*few-shot*) | boas intervenções por fase e por `kind` | Facilitator (L8) |
 
-O objetivo atual não é RAG: ele é lido diretamente do ambiente. O conteúdo de bubble sort fica versionado no repositório. Como o corpus é pequeno, uma busca híbrida (BM25 + densa) em memória basta, desde que índice e consulta usem o mesmo modelo de embeddings.
+O objetivo atual não é RAG: ele é lido diretamente do ambiente. O conteúdo de frações fica versionado no repositório. Como o corpus é pequeno, uma busca híbrida (BM25 + densa) em memória basta, desde que índice e consulta usem o mesmo modelo de embeddings.
 
 ## Ferramentas e salvaguardas
 
 | Ferramenta | Quem chama | Como |
 |---|---|---|
-| `run_student_code(code, inputs)` | Tracker | Chamada pelo código quando a mensagem traz código, num subprocesso com timeout e sem rede. O resultado é evidência objetiva. |
-| `check_test_case(input, property)` | Facilitator, via *tool calling* | Confere se o caso de teste proposto pelo LLM tem a propriedade afirmada. |
+| `check_test_case(input, property)` | Facilitator, via *tool calling*, e as salvaguardas | Confere se o exemplo que o LLM propõe ao aluno tem a propriedade afirmada (por exemplo, que 2/4 e 1/2 são equivalentes ou que 2/3 é maior que 3/5). É genérica: cada assunto define as propriedades que sabe verificar, e a verificação é uma conta simples, não execução de código. |
 
-A regra é simples: quando a ferramenta produz evidência, quem a chama é o código; quando ela ajuda a redigir, o LLM pode chamá-la.
+O tutor é feito para conceitos de ensino fundamental e, no máximo, médio. Ele não executa código enviado pelo aluno: toda evidência sobre o aluno vem do texto da mensagem, interpretado pelo Tracker. A única ferramenta serve para o tutor não propor um exemplo errado.
 
-A fala do Facilitator passa por três salvaguardas. Ela não pode entregar a resposta pronta, o que é verificado por regra (por exemplo, um bloco de código com a solução) e depois por um juiz LLM curto; se reprovar, a fala é gerada de novo uma vez e, se falhar de novo, usa-se um exemplo do banco. Ela precisa corresponder ao `kind` e à fase pedidos, que vêm repetidos na saída e são conferidos pelo código. E ela não pode repetir intervenções recentes, que vão no prompt e são comparadas por similaridade.
+A fala do Facilitator passa por três salvaguardas. Ela não pode entregar a resposta pronta, o que é verificado por regra (por exemplo, a resposta final ou a regra escrita por extenso) e depois por um juiz LLM curto; se reprovar, a fala é gerada de novo uma vez e, se falhar de novo, usa-se um exemplo do banco. Ela precisa corresponder ao `kind` e à fase pedidos, que vêm repetidos na saída e são conferidos pelo código. E ela não pode repetir intervenções recentes, que vão no prompt e são comparadas por similaridade.
 
 ## Integração com o MASPY
 
@@ -225,7 +224,7 @@ O ambiente já oferece o que esse fluxo precisa: a intenção de aprendizagem, o
 
 | Camada | Dados | Métrica |
 |---|---|---|
-| Interpretação (L3) | 50 a 100 mensagens de bubble sort rotuladas por duas pessoas: tipo, conceitos e relações tocados, equívocos, itens dos checklists | acurácia por campo, F1 de conceitos e de equívocos, κ por item |
+| Interpretação (L3) | 50 a 100 mensagens sobre frações rotuladas por duas pessoas: tipo, conceitos e relações tocados, equívocos, itens dos checklists | acurácia por campo, F1 de conceitos e de equívocos, κ por item |
 | Cumprimento (L4) | as mesmas mensagens, com "cumpre o objetivo X?" | acurácia e taxa de falso "cumpriu" |
 | Facilitator (L8) | cerca de 30 pedidos `compose`, cobrindo todos os `kind` | vazamento de resposta, aderência a `kind` e fase, pertinência |
 | Ponta a ponta | um aluno simulado por LLM, com um equívoco plantado | turnos até o equívoco ser resolvido e até um objetivo ser cumprido |
@@ -239,7 +238,7 @@ Um teste com o `qwen3:8b`, ainda no desenho anterior (com critérios e catálogo
 ## Próximos passos
 
 1. Trazer para a base atual o `LLMClient` com o Ollama, a saída estruturada com Pydantic e o `FakeLLM`, para testar os planos sem o modelo real.
-2. Completar o conteúdo de bubble sort com os exemplos de intervenção.
+2. Completar o conteúdo de frações com os exemplos de intervenção.
 3. Implementar a interpretação no Tracker (L3) e montar o conjunto rotulado.
 4. Implementar os julgamentos do Orchestrator (L4 a L7).
 5. Implementar os Facilitators (L8), com salvaguardas e `check_test_case`.

@@ -7,7 +7,7 @@ from cognitive_environment.mock_data import load_mock
 class Orchestrator(Agent):
     """Gerencia a árvore de objetivos e decide a próxima intervenção."""
 
-    def __init__(self, agent_name: str = "Orchestrator", subject: str = "bubble_sort") -> None:
+    def __init__(self, agent_name: str = "Orchestrator", subject: str = "fracoes") -> None:
         super().__init__(agent_name)
         self.add(Belief("subject", subject, adds_event=False))
 

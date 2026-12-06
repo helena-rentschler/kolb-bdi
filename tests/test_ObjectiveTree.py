@@ -5,13 +5,13 @@ from cognitive_environment.Message import Message
 from cognitive_environment.Misconception import Misconception
 from cognitive_environment.ObjectiveTree import ObjectiveTree
 
-TROCA = Concept("c1", "troca")
+DENOMINADOR = Concept("c1", "denominador")
 
 
 def _tree_with_four_phases() -> ObjectiveTree:
-    tree = ObjectiveTree("Entender o bubble sort")
+    tree = ObjectiveTree("Entender frações")
     for phase in ("EC", "OR", "CA", "EA"):
-        tree.add_subobjective(f"objetivo {phase}", phase, target_concepts=[TROCA], target_relations=[])
+        tree.add_subobjective(f"objetivo {phase}", phase, target_concepts=[DENOMINADOR], target_relations=[])
     return tree
 
 
@@ -22,8 +22,8 @@ def test_new_objectives_are_open_and_normal():
 
 def test_an_objective_may_target_only_concepts():
     tree = ObjectiveTree("x")
-    objective = tree.add_subobjective("só conceito", "EC", target_concepts=[TROCA], target_relations=[])
-    assert objective.targets == (TROCA,)
+    objective = tree.add_subobjective("só conceito", "EC", target_concepts=[DENOMINADOR], target_relations=[])
+    assert objective.targets == (DENOMINADOR,)
 
 
 def test_an_objective_needs_at_least_one_target():
@@ -33,27 +33,27 @@ def test_an_objective_needs_at_least_one_target():
 
 def test_children_know_their_parent_and_depth():
     parent = _tree_with_four_phases().children[0]
-    child = parent.add_subobjective("filho", "OR", target_concepts=[TROCA], target_relations=[])
+    child = parent.add_subobjective("filho", "OR", target_concepts=[DENOMINADOR], target_relations=[])
     assert (child.parent, child.depth) == (parent, 2)
 
 
 def test_depth_cannot_pass_max_depth():
     objective = _tree_with_four_phases().children[0]
     for _ in range(3):
-        objective = objective.add_subobjective("mais fundo", "EC", target_concepts=[TROCA], target_relations=[])
+        objective = objective.add_subobjective("mais fundo", "EC", target_concepts=[DENOMINADOR], target_relations=[])
     assert objective.depth == 4
     with pytest.raises(ValueError):
-        objective.add_subobjective("fundo demais", "EC", target_concepts=[TROCA], target_relations=[])
+        objective.add_subobjective("fundo demais", "EC", target_concepts=[DENOMINADOR], target_relations=[])
 
 
 def test_clarification_subobjective_requires_its_misconception():
     parent = _tree_with_four_phases().children[0]
     with pytest.raises(ValueError):
-        parent.add_subobjective("esclarecer", "EC", target_concepts=[TROCA], target_relations=[], kind="clarification")
+        parent.add_subobjective("esclarecer", "EC", target_concepts=[DENOMINADOR], target_relations=[], kind="clarification")
 
-    misconception = Misconception("uma passada basta", 0.8, [Message(1, "User", "uma passada")])
+    misconception = Misconception("denominador maior é fração maior", 0.8, [Message(1, "User", "1/5 é maior")])
     child = parent.add_subobjective(
-        "esclarecer", "EC", target_concepts=[TROCA], target_relations=[],
+        "esclarecer", "EC", target_concepts=[DENOMINADOR], target_relations=[],
         kind="clarification", misconception=misconception,
     )
     assert child.misconception is misconception

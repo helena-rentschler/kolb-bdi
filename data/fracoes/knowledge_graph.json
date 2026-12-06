@@ -1,0 +1,22 @@
+{
+  "concepts": [
+    {"id": "c1", "label": "fração como partes iguais de um todo", "importance": 0.9},
+    {"id": "c2", "label": "numerador: quantas partes foram tomadas", "importance": 0.8},
+    {"id": "c3", "label": "denominador: em quantas partes iguais o todo foi dividido", "importance": 0.8},
+    {"id": "c4", "label": "frações equivalentes", "importance": 0.9},
+    {"id": "c5", "label": "simplificação de frações", "importance": 0.6},
+    {"id": "c6", "label": "comparação de frações", "importance": 0.8},
+    {"id": "c7", "label": "denominador comum", "importance": 0.8},
+    {"id": "c8", "label": "soma e subtração de frações", "importance": 0.7}
+  ],
+  "relations": [
+    {"id": "r1", "type": "conta_partes_de", "concept_a_id": "c2", "concept_b_id": "c3", "importance": 0.9},
+    {"id": "r2", "type": "define_o_tamanho_da_parte", "concept_a_id": "c3", "concept_b_id": "c1", "importance": 0.8},
+    {"id": "r3", "type": "representa_a_mesma_parte", "concept_a_id": "c4", "concept_b_id": "c1", "importance": 0.8},
+    {"id": "r4", "type": "e_caso_de", "concept_a_id": "c5", "concept_b_id": "c4", "importance": 0.6},
+    {"id": "r5", "type": "usa", "concept_a_id": "c6", "concept_b_id": "c7", "importance": 0.7},
+    {"id": "r6", "type": "obtido_por", "concept_a_id": "c7", "concept_b_id": "c4", "importance": 0.8},
+    {"id": "r7", "type": "exige", "concept_a_id": "c8", "concept_b_id": "c7", "importance": 0.8},
+    {"id": "r8", "type": "maior_da_partes_menores", "concept_a_id": "c3", "concept_b_id": "c6", "importance": 0.6}
+  ]
+}

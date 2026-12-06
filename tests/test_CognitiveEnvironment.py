@@ -14,7 +14,7 @@ def test_messages_are_stored_in_order_with_increasing_ids(env):
 
 
 def test_concepts_and_relations_are_added_to_the_graph(env):
-    env.createConcept("Tracker", {"id": "c1", "label": "troca"})
+    env.createConcept("Tracker", {"id": "c1", "label": "denominador"})
     env.createConcept("Tracker", {"id": "c2", "label": "comparação"})
     env.createRelation(
         "Tracker",
@@ -35,7 +35,7 @@ def test_changing_a_percept_keeps_its_name(env):
 
 
 def test_evidence_and_misconception_have_no_confidence_of_their_own(env):
-    message = env.createMessage("Communicator", "acho que uma passada basta", "User")
+    message = env.createMessage("Communicator", "acho que 1/5 é maior que 1/3", "User")
 
     evidence = env.createEvidence(
         "Tracker",
@@ -43,7 +43,7 @@ def test_evidence_and_misconception_have_no_confidence_of_their_own(env):
     )
     misconception = env.createMisconception(
         "Tracker",
-        {"description": "uma passada basta", "importance": 0.8, "messages": [message.id]},
+        {"description": "denominador maior é fração maior", "importance": 0.8, "messages": [message.id]},
     )
 
     assert not hasattr(evidence, "confidence")
@@ -51,7 +51,7 @@ def test_evidence_and_misconception_have_no_confidence_of_their_own(env):
 
 
 def test_evidence_starts_unjudged_and_records_whether_it_fulfills_the_objective(env):
-    message = env.createMessage("Communicator", "troca quando o da esquerda é maior", "User")
+    message = env.createMessage("Communicator", "o denominador diz em quantas partes o todo foi dividido", "User")
     evidence = env.createEvidence(
         "Tracker", {"description": "resposta", "type": "Answer", "message": message.id}
     )
@@ -64,17 +64,17 @@ def test_evidence_starts_unjudged_and_records_whether_it_fulfills_the_objective(
 
 
 def _graph_with_one_concept(env):
-    env.createConcept("Tracker", {"id": "c1", "label": "troca"})
+    env.createConcept("Tracker", {"id": "c1", "label": "denominador"})
     return percept_value(env, "knowledge_graph").get_concept("c1")
 
 
 def test_evidence_raises_confidence_but_not_mastery(env):
     concept = _graph_with_one_concept(env)
-    message = env.createMessage("Communicator", "troca os dois", "User")
+    message = env.createMessage("Communicator", "o de baixo é o denominador", "User")
 
     env.createEvidence(
         "Tracker",
-        {"description": "menciona troca", "type": "Answer", "message": message.id,
+        {"description": "menciona denominador", "type": "Answer", "message": message.id,
          "target_concepts": ["c1"]},
     )
 
@@ -85,11 +85,11 @@ def test_evidence_raises_confidence_but_not_mastery(env):
 def test_misconception_lowers_mastery_and_raises_confidence(env):
     concept = _graph_with_one_concept(env)
     concept.mastery = 0.5
-    first = env.createMessage("Communicator", "uma passada basta", "User")
+    first = env.createMessage("Communicator", "denominador maior é fração maior", "User")
 
     misconception = env.createMisconception(
         "Tracker",
-        {"description": "uma passada basta", "importance": 0.8, "messages": [first.id],
+        {"description": "denominador maior é fração maior", "importance": 0.8, "messages": [first.id],
          "target_concepts": ["c1"]},
     )
     assert round(concept.mastery, 2) == 0.35

@@ -6,13 +6,13 @@ from cognitive_environment.KnowledgeGraph import Concept, KnowledgeGraph
 @pytest.fixture
 def graph_and_concept():
     graph = KnowledgeGraph()
-    concept = Concept("c1", "troca")
+    concept = Concept("c1", "denominador")
     graph.add_concept(concept)
     return graph, concept
 
 
 def test_concepts_start_with_zero_mastery_and_confidence():
-    concept = Concept("c1", "troca")
+    concept = Concept("c1", "denominador")
     assert (concept.mastery, concept.confidence) == (0.0, 0.0)
 
 
