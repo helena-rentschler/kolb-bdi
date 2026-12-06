@@ -264,7 +264,7 @@ class CognitiveEnvironment(Environment):
         if not isinstance(evidence, Mapping):
             raise TypeError("Evidence deve ser uma Evidence ou um objeto/dicionário.")
 
-        required = ("description", "result", "type", "message", "confidence")
+        required = ("description", "result", "type", "message")
         missing = [field for field in required if field not in evidence]
         if missing:
             raise ValueError(
@@ -276,7 +276,6 @@ class CognitiveEnvironment(Environment):
             str(evidence["result"]),
             evidence["type"],
             self._resolve_message(evidence["message"]),
-            int(evidence["confidence"]),
             target_concepts=self._resolve_concepts(evidence.get("target_concepts", [])),
             target_relations=self._resolve_relations(evidence.get("target_relations", [])),
         )
@@ -292,7 +291,7 @@ class CognitiveEnvironment(Environment):
                 "Misconception deve ser uma Misconception ou um objeto/dicionário."
             )
 
-        required = ("description", "importance", "messages", "confidence")
+        required = ("description", "importance", "messages")
         missing = [field for field in required if field not in misconception]
         if missing:
             raise ValueError(
@@ -308,7 +307,6 @@ class CognitiveEnvironment(Environment):
             str(misconception["description"]),
             float(misconception["importance"]),
             messages,
-            int(misconception["confidence"]),
             active=bool(misconception.get("active", True)),
             age=int(misconception.get("age", 0)),
             target_concepts=self._resolve_concepts(

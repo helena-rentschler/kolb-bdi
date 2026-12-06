@@ -32,3 +32,19 @@ def test_changing_a_percept_keeps_its_name(env):
     env.createMessage("Communicator", "oi", "User")
 
     assert env._percept("messages").name == "messages"
+
+
+def test_evidence_and_misconception_have_no_confidence_of_their_own(env):
+    message = env.createMessage("Communicator", "acho que uma passada basta", "User")
+
+    evidence = env.createEvidence(
+        "Tracker",
+        {"description": "resposta", "result": "", "type": "Answer", "message": message.id},
+    )
+    misconception = env.createMisconception(
+        "Tracker",
+        {"description": "uma passada basta", "importance": 0.8, "messages": [message.id]},
+    )
+
+    assert not hasattr(evidence, "confidence")
+    assert not hasattr(misconception, "confidence")
