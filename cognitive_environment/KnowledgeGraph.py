@@ -1,5 +1,7 @@
 from dataclasses import dataclass
 
+from .constants import CONFIDENCE_GAMMA, MASTERY_ALPHA, MASTERY_BETA
+
 
 @dataclass(slots=True, eq=False)
 class Concept:
@@ -88,3 +90,15 @@ class KnowledgeGraph:
             target.confidence = confidence
         if importance is not None:
             target.importance = importance
+
+    def raise_mastery(self, target: Concept | Relation, alpha: float = MASTERY_ALPHA) -> None:
+        """Objetivo cumprido: o domínio anda uma fração α do caminho até 1."""
+        self.update(target, mastery=target.mastery + alpha * (1 - target.mastery))
+
+    def lower_mastery(self, target: Concept | Relation, beta: float = MASTERY_BETA) -> None:
+        """Equívoco detectado: o domínio perde uma fração β do valor atual."""
+        self.update(target, mastery=target.mastery - beta * target.mastery)
+
+    def add_evidence(self, target: Concept | Relation, gamma: float = CONFIDENCE_GAMMA) -> None:
+        """Cada evidência sobre o alvo: a confiança anda uma fração γ até 1. Nunca desce."""
+        self.update(target, confidence=target.confidence + gamma * (1 - target.confidence))
