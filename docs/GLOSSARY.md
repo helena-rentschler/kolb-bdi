@@ -11,7 +11,7 @@ _Evitar_: objetivo (sem qualificador), meta
 
 **Objetivo atual**:
 O **Objetivo de aprendizagem** em que a sessão está agora.
-No código: `current_goal`.
+No código: `current_goal`, com o id em `current_goal_id`.
 _Evitar_: objetivo corrente
 
 **Subobjetivo**:

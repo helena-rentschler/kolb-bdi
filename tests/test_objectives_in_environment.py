@@ -96,3 +96,67 @@ def test_next_kolb_phase_moves_to_the_next_open_sibling_and_fails_at_the_end(env
 
     with pytest.raises(ActionFailed):
         env.selectNextKolbPhase("Orchestrator")
+
+
+def _all_objectives(owner):
+    for child in owner.children:
+        yield child
+        yield from _all_objectives(child)
+
+
+def _loaded_tree(env):
+    from cognitive_environment.mock_data import load_mock
+    env.loadKnowledgeGraph("Tracker", load_mock("fracoes", "knowledge_graph"))
+    return env.loadObjectiveTree("Orchestrator", load_mock("fracoes", "objective_tree"))
+
+
+def test_loaded_objectives_have_unique_ids_stable_between_runs(env):
+    from cognitive_environment.CognitiveEnvironment import CognitiveEnvironment
+    ids = [o.id for o in _all_objectives(_loaded_tree(env))]
+    other = CognitiveEnvironment("test_env_ids", user_id="outro")
+    other_ids = [o.id for o in _all_objectives(_loaded_tree(other))]
+
+    assert len(ids) == len(set(ids)) > 0
+    assert ids == other_ids
+
+
+def test_session_subobjectives_get_new_ids(env):
+    tree = _loaded_tree(env)
+    before = {o.id for o in _all_objectives(tree)}
+    parent = tree.children[0].children[0]
+
+    created = [
+        env.createObjective("Orchestrator", f"reforço {i}", "EC", parent=parent,
+                            target_concepts=parent.target_concepts, target_relations=[],
+                            kind="reinforcement")
+        for i in range(2)
+    ]
+
+    new_ids = [o.id for o in created]
+    assert len(set(new_ids)) == 2 and not set(new_ids) & before
+    assert tree.get(new_ids[0]) is created[0]
+
+
+def test_current_objective_id_is_a_percept(env):
+    tree = _loaded_tree(env)
+    objective = tree.children[0].children[1]
+
+    env.setCurrentObjective("Orchestrator", objective)
+
+    assert percept_value(env, "current_goal_id") == objective.id
+    other = tree.children[0].children[2]
+    env.setCurrentObjective("Orchestrator", other.id)
+    assert percept_value(env, "current_goal") is other
+    assert percept_value(env, "current_goal_id") == other.id
+
+
+def test_fulfilling_and_skipping_accept_the_objective_id(env):
+    tree = _loaded_tree(env)
+    first, second = tree.children[0].children[:2]
+
+    env.markObjectiveFulfilled("Orchestrator", first.id)
+    env.markObjectiveSkipped("Orchestrator", second.id)
+
+    assert (first.status, second.status) == ("fulfilled", "skipped")
+    with pytest.raises(KeyError):
+        env.markObjectiveSkipped("Orchestrator", "o9999")

@@ -1,7 +1,8 @@
 from __future__ import annotations
 from .KnowledgeGraph import Concept, Relation
 from .constants import MAX_DEPTH
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from itertools import count
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
@@ -34,6 +35,7 @@ class Objective:
         kind: ObjectiveKind = "normal",
         parent: Objective | None = None,
         misconception: Misconception | None = None,
+        id_source: Iterator[int] | None = None,
     ) -> None:
         if kolb_phase not in KOLB_PHASES:
             raise ValueError(f"Fase de Kolb inválida: {kolb_phase}")
@@ -46,6 +48,9 @@ class Objective:
         if kind == "clarification" and misconception is None:
             raise ValueError("Um Subobjetivo de esclarecimento precisa do seu equívoco.")
 
+        self._id_source = id_source if id_source is not None else count(1)
+        self.id = f"o{next(self._id_source)}"
+        """Identificador estável do objetivo: único na árvore, nunca reaproveitado."""
         self.description = description
         self.kolb_phase = kolb_phase
         self.kind = kind
@@ -114,6 +119,7 @@ class Objective:
             kind=kind,
             parent=self,
             misconception=misconception,
+            id_source=self._id_source,
         )
         self._children.append(child)
         return child
@@ -122,6 +128,7 @@ class Objective:
 class ObjectiveTree:
     def __init__(self, main_objective: str) -> None:
         self.main_objective = main_objective
+        self._id_source = count(1)
         self._children: list[Objective] = []
 
     @property
@@ -149,9 +156,20 @@ class ObjectiveTree:
             target_relations=target_relations,
             kind=kind,
             misconception=misconception,
+            id_source=self._id_source,
         )
         self._children.append(child)
         return child
+
+    def get(self, objective_id: str) -> Objective:
+        """O objetivo com este id, em qualquer profundidade. KeyError se não existir."""
+        stack = list(self._children)
+        while stack:
+            objective = stack.pop()
+            if objective.id == objective_id:
+                return objective
+            stack.extend(objective.children)
+        raise KeyError(f"Objetivo não encontrado: {objective_id}.")
 
     def siblings(self, objective: Objective) -> tuple[Objective, ...]:
         """Os irmãos do objetivo, ele incluído, na ordem em que foram criados."""
