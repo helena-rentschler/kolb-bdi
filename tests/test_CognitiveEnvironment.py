@@ -61,3 +61,42 @@ def test_evidence_starts_unjudged_and_records_whether_it_fulfills_the_objective(
     env.updateEvidence("Orchestrator", evidence)
 
     assert env._percept("evidences").values[0].fulfills_objective is True
+
+
+def _graph_with_one_concept(env):
+    env.createConcept("Tracker", {"id": "c1", "label": "troca"})
+    return percept_value(env, "knowledge_graph").get_concept("c1")
+
+
+def test_evidence_raises_confidence_but_not_mastery(env):
+    concept = _graph_with_one_concept(env)
+    message = env.createMessage("Communicator", "troca os dois", "User")
+
+    env.createEvidence(
+        "Tracker",
+        {"description": "menciona troca", "type": "Answer", "message": message.id,
+         "target_concepts": ["c1"]},
+    )
+
+    assert round(concept.confidence, 2) == 0.30
+    assert concept.mastery == 0.0
+
+
+def test_misconception_lowers_mastery_and_raises_confidence(env):
+    concept = _graph_with_one_concept(env)
+    concept.mastery = 0.5
+    first = env.createMessage("Communicator", "uma passada basta", "User")
+
+    misconception = env.createMisconception(
+        "Tracker",
+        {"description": "uma passada basta", "importance": 0.8, "messages": [first.id],
+         "target_concepts": ["c1"]},
+    )
+    assert round(concept.mastery, 2) == 0.35
+    assert round(concept.confidence, 2) == 0.30
+
+    again = env.createMessage("Communicator", "é só passar uma vez", "User")
+    env.reinforceMisconception("Tracker", misconception, again.id)
+
+    assert len(misconception.messages) == 2
+    assert round(concept.mastery, 3) == 0.245

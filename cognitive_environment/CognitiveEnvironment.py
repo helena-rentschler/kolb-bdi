@@ -78,7 +78,34 @@ class CognitiveEnvironment(Environment):
         misconceptions = list(percept.values)
         misconceptions.append(misconception)
         self.change(percept, values=(misconceptions,))
+        self._register_misconception_in_graph(misconception)
         return misconception
+
+    def reinforceMisconception(
+        self,
+        agt,
+        misconception: Misconception,
+        message: Message | int,
+    ) -> Misconception:
+        """Um equívoco ativo do aluno reapareceu numa nova mensagem."""
+        percept = self._percept("misconceptions")
+        misconceptions = list(percept.values)
+        if misconception not in misconceptions:
+            raise ValueError("A misconception não pertence a este ambiente.")
+        misconception.add_message(self._resolve_message(message))
+        misconception.active = True
+        self.change(percept, values=(misconceptions,))
+        self._register_misconception_in_graph(misconception)
+        return misconception
+
+    def _register_misconception_in_graph(self, misconception: Misconception) -> None:
+        """Equívoco detectado: o domínio dos alvos desce (β) e a confiança sobe (γ)."""
+        percept = self._percept("knowledge_graph")
+        graph = percept.values
+        for target in (*misconception.target_concepts, *misconception.target_relations):
+            graph.lower_mastery(target)
+            graph.add_evidence(target)
+        self.change(percept, values=(graph,))
 
     def updateMisconception(
         self,
@@ -107,6 +134,12 @@ class CognitiveEnvironment(Environment):
         evidences = list(percept.values)
         evidences.append(evidence)
         self.change(percept, values=(evidences,))
+
+        graph_percept = self._percept("knowledge_graph")
+        graph = graph_percept.values
+        for target in (*evidence.target_concepts, *evidence.target_relations):
+            graph.add_evidence(target)
+        self.change(graph_percept, values=(graph,))
         return evidence
 
     def updateEvidence(
