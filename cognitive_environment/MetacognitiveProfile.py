@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 
-@dataclass
+@dataclass(eq=False)
 class MetacognitiveProfile:
     reflection_depth_avg: float = 0.0
     strategy_awareness: float = 0.0

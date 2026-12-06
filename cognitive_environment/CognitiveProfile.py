@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 
-@dataclass
+@dataclass(eq=False)
 class CognitiveProfile:
     cognitive_load: float = 0.0
     engagement: float = 0.0

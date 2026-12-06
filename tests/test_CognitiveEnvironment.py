@@ -1,0 +1,34 @@
+from cognitive_environment.KnowledgeGraph import KnowledgeGraph
+
+from tests.conftest import percept_value
+
+
+def test_messages_are_stored_in_order_with_increasing_ids(env):
+    env.createMessage("Communicator", "oi", "User")
+    env.createMessage("Communicator", "olá", "System")
+
+    messages = percept_value(env, "messages")
+
+    assert [m.content for m in messages] == ["oi", "olá"]
+    assert [m.id for m in messages] == [1, 2]
+
+
+def test_concepts_and_relations_are_added_to_the_graph(env):
+    env.createConcept("Tracker", {"id": "c1", "label": "troca"})
+    env.createConcept("Tracker", {"id": "c2", "label": "comparação"})
+    env.createRelation(
+        "Tracker",
+        {"id": "r1", "type": "depende_de", "concept_a_id": "c1", "concept_b_id": "c2"},
+    )
+
+    graph = percept_value(env, "knowledge_graph")
+
+    assert isinstance(graph, KnowledgeGraph)
+    assert [c.id for c in graph.concepts] == ["c1", "c2"]
+    assert graph.get_relation("r1").concept_b is graph.get_concept("c2")
+
+
+def test_changing_a_percept_keeps_its_name(env):
+    env.createMessage("Communicator", "oi", "User")
+
+    assert env._percept("messages").name == "messages"
