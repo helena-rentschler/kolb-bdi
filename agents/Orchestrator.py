@@ -1,5 +1,6 @@
 from maspy import *
 
+from cognitive_environment.assessment import is_off_topic, relevance_to_objective
 from cognitive_environment.CognitiveEnvironment import ENV_NAME
 from cognitive_environment.mock_data import load_mock
 from llm.LLMClient import CallPoint, LLMClient, LLMError
@@ -64,9 +65,13 @@ class Orchestrator(Agent):
     @pl(
         gain,
         Goal("judge_fulfilment", Any),
-        [Belief("current_goal", Any, ENV_NAME), Belief("messages", Any, ENV_NAME)],
+        [
+            Belief("current_goal", Any, ENV_NAME),
+            Belief("messages", Any, ENV_NAME),
+            Belief("evidences", Any, ENV_NAME),
+        ],
     )
-    def judge_fulfilment(self, src, message_id, objective, messages) -> None:
+    def judge_fulfilment(self, src, message_id, objective, messages, evidences) -> None:
         message = next(m for m in messages if m.id == message_id)
         try:
             judgement = self.llm.ask(
@@ -84,7 +89,19 @@ class Orchestrator(Agent):
         except LLMError as error:
             raise ActionFailed(str(error)) from error
         self.recordFulfilment(message_id, judgement.fulfilled)
+        if not judgement.fulfilled:
+            self.note_topic(message_id, objective, evidences)
         self.add(Goal("objective_judged", judgement.fulfilled))
+
+    def note_topic(self, message_id, objective, evidences) -> None:
+        """Guarda como crença se a resposta estava no assunto: a relevância é cálculo do código."""
+        evidence = next(e for e in evidences if e.message.id == message_id)
+        relevance = relevance_to_objective(
+            (*evidence.target_concepts, *evidence.target_relations), objective.targets
+        )
+        self.rm(Belief("answer_topic", Any))
+        topic = "off_topic" if is_off_topic(relevance) else "on_topic"
+        self.add(Belief("answer_topic", topic, adds_event=False))
 
     @pl(failure, Goal("judge_fulfilment", Any))
     def answer_not_judged(self, src, message_id) -> None:
@@ -95,10 +112,18 @@ class Orchestrator(Agent):
         self.markObjectiveFulfilled(current_id)
         self.add(Goal("select_next_kolb_phase", "new_objective"))
 
-    @pl(gain, Goal("objective_judged", False))
+    # Não cumpriu: no assunto o tutor insiste, fora do assunto reorienta (ainda sem decomposição)
+
+    @pl(gain, Goal("objective_judged", False), Belief("answer_topic", "on_topic"))
     def insist_on_current_objective(self, src, fulfilled) -> None:
-        # TODO (KAN-23): decidir entre insistir, reorientar e decompor.
+        self.incrementInsistance()
+        self.resetOfftopic()
         self.add(Goal("request_speech", "insist"), instant=False)
+
+    @pl(gain, Goal("objective_judged", False), Belief("answer_topic", "off_topic"))
+    def reorient_to_current_objective(self, src, fulfilled) -> None:
+        self.incrementOfftopic()
+        self.add(Goal("request_speech", "reorient"), instant=False)
 
     # Select next Kolb Phase
 
