@@ -26,6 +26,15 @@ INSISTANCE_THRESHOLD = 2
 COGNITIVE_LOAD_LIMIAR = 0.6
 """Carga cognitiva que dispara o Subobjetivo de alívio de carga."""
 
+LOAD_ALPHA = 0.5
+"""Peso da carga do texto na carga final: α × texto + (1 − α) × comportamento."""
+
+BEHAVIOR_WINDOW = 3
+"""Mensagens interpretadas, antes da atual, que entram nos sinais de pedido de ajuda e de tamanho."""
+
+SHORTENING_RATIO = 0.5
+"""A mensagem está ficando curta quando tem no máximo esta fração do tamanho médio das anteriores."""
+
 # Árvore de objetivos
 OPERATION_DEPTH = 3
 """Profundidade normal de trabalho da árvore."""

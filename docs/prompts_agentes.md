@@ -149,6 +149,8 @@ A carga cognitiva e a profundidade de reflexão não são pedidas ao modelo como
 | Mensagens ficando mais curtas | tamanho das últimas mensagens |
 | Mesmo equívoco reaparecendo | mensagens do `Misconception` |
 
+A carga do comportamento é a média simples dos cinco sinais, cada um entre 0 e 1: os dois contadores dividem pelo limite que dispara a decomposição (`insistance_threshold`, `offtopic_n`); os pedidos de ajuda são a fração das últimas `behavior_window` mensagens (3, a atual incluída); a mensagem curta vale 1 quando tem no máximo `shortening_ratio` (0,5) do tamanho médio das anteriores; o equívoco que reaparece vale 1 quando a mensagem atinge um equívoco já ativo. A profundidade de reflexão gravada no perfil metacognitivo (`reflection_depth_avg`) é a média corrente da fração de itens r1 a r6 marcados em cada mensagem.
+
 A carga final é `α × carga_do_texto + (1 − α) × carga_do_comportamento`, com α = 0,5 no início, e é comparada com `cognitive_load_limiar` (0,6) para disparar o subobjetivo de alívio de carga.
 
 Os itens acima são a lista da primeira versão. Validá-los com anotadores é desejável, mas não bloqueia a implementação. Com 6 itens, o decimal só assume 7 valores, e os pesos iguais são provisórios.
