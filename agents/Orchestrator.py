@@ -1,14 +1,18 @@
 from maspy import *
 
-from cognitive_environment.assessment import is_off_topic, relevance_to_objective
+from cognitive_environment.assessment import is_off_topic, lacuna, relevance_to_objective
 from cognitive_environment.CognitiveEnvironment import ENV_NAME
+from cognitive_environment.constants import INSISTANCE_THRESHOLD, MAX_DEPTH, OFFTOPIC_N
+from cognitive_environment.KnowledgeGraph import Relation
 from cognitive_environment.mock_data import load_mock
 from llm.LLMClient import CallPoint, LLMClient, LLMError
 from llm.compose import build_compose_request
-from llm.forms import fulfilment_form
+from llm.forms import LacunaPhasesOutput, fulfilment_form
 
 FULFILMENT_PROMPT = "fulfilment"
 FULFILMENT_PROMPT_VERSION = 1
+LACUNA_PROMPT = "lacuna_phases"
+LACUNA_PROMPT_VERSION = 1
 
 
 class Orchestrator(Agent):
@@ -112,18 +116,105 @@ class Orchestrator(Agent):
         self.markObjectiveFulfilled(current_id)
         self.add(Goal("select_next_kolb_phase", "new_objective"))
 
-    # Não cumpriu: no assunto o tutor insiste, fora do assunto reorienta (ainda sem decomposição)
+    # Não cumpriu: no assunto o tutor insiste, fora do assunto reorienta; ao chegar no limiar, decompõe
 
     @pl(gain, Goal("objective_judged", False), Belief("answer_topic", "on_topic"))
     def insist_on_current_objective(self, src, fulfilled) -> None:
-        self.incrementInsistance()
+        attempts = self.incrementInsistance()
         self.resetOfftopic()
-        self.add(Goal("request_speech", "insist"), instant=False)
+        if attempts >= INSISTANCE_THRESHOLD:
+            self.add(Goal("decompose_objective", "insist"))
+        else:
+            self.add(Goal("request_speech", "insist"), instant=False)
 
     @pl(gain, Goal("objective_judged", False), Belief("answer_topic", "off_topic"))
     def reorient_to_current_objective(self, src, fulfilled) -> None:
-        self.incrementOfftopic()
-        self.add(Goal("request_speech", "reorient"), instant=False)
+        strays = self.incrementOfftopic()
+        if strays >= OFFTOPIC_N:
+            self.add(Goal("decompose_objective", "reorient"))
+        else:
+            self.add(Goal("request_speech", "reorient"), instant=False)
+
+    # Decomposição: a lacuna vem da última mensagem (insistência) ou do objetivo atual (fora do assunto)
+
+    @staticmethod
+    def gap_targets(reason, objective, evidences):
+        if reason == "insist":
+            last = evidences[-1]
+            return (*last.target_concepts, *last.target_relations)
+        return objective.targets
+
+    @staticmethod
+    def describe(target) -> str:
+        if isinstance(target, Relation):
+            return f"{target.concept_a.label} {target.type.replace('_', ' ')} {target.concept_b.label}"
+        return target.label
+
+    @pl(
+        gain,
+        Goal("decompose_objective", Any),
+        [
+            Belief("current_goal", Any, ENV_NAME),
+            Belief("evidences", Any, ENV_NAME),
+            Belief("messages", Any, ENV_NAME),
+        ],
+    )
+    def decompose_objective(self, src, reason, objective, evidences, messages) -> None:
+        gap = lacuna(self.gap_targets(reason, objective, evidences))
+        if not gap:
+            self.add(Goal("request_speech", "confirm"), instant=False)
+            return
+        room = 4 - len(objective.children)
+        if objective.depth >= MAX_DEPTH or room <= 0:
+            raise ActionFailed("no_room_for_reinforcement")
+        student = [m for m in messages if m.role == "User"]
+        labels = [self.describe(target) for target in gap]
+        try:
+            chosen = self.llm.ask(
+                CallPoint.L6,
+                LacunaPhasesOutput,
+                message_id=student[-1].id,
+                prompt_name=LACUNA_PROMPT,
+                version=LACUNA_PROMPT_VERSION,
+                variables={
+                    "lacuna": "\n".join(f"- {label}" for label in labels),
+                    "mensagem": student[-1].content,
+                },
+            )
+        except LLMError as error:
+            raise ActionFailed(str(error)) from error
+        concepts = [t for t in gap if not isinstance(t, Relation)]
+        relations = [t for t in gap if isinstance(t, Relation)]
+        try:
+            reinforcements = [
+                self.createObjective(
+                    f"Reforçar ({phase}): {'; '.join(labels)}",
+                    phase,
+                    parent=objective,
+                    target_concepts=concepts,
+                    target_relations=relations,
+                    kind="reinforcement",
+                )
+                for phase in chosen.phases[:room]
+            ]
+        except ValueError as error:
+            raise ActionFailed(str(error)) from error
+        self.setCurrentObjective(reinforcements[0])
+        self.add(Goal("request_reinforcement"), instant=False)
+
+    @pl(failure, Goal("decompose_objective", Any))
+    def decomposition_not_made(self, src, reason) -> None:
+        self.print("Sem decomposição: o tutor continua no mesmo objetivo.")
+        self.add(Goal("request_speech", reason), instant=False)
+
+    @pl(
+        gain,
+        Goal("request_reinforcement"),
+        [Belief("current_goal", Any, ENV_NAME), Belief("messages", Any, ENV_NAME)],
+    )
+    def request_reinforcement(self, src, current, messages) -> None:
+        request = build_compose_request("reinforce", current, messages, focus=current.description)
+        self.send(f"Facilitator_{request.phase}", achieve, Goal("compose", (request.phase, request)))
 
     # Select next Kolb Phase
 

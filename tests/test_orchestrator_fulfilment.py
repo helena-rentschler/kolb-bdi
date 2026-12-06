@@ -178,12 +178,12 @@ def test_a_message_with_no_target_counts_as_off_topic(tutor):
     assert percept_value(system.env, "offtopic_counter") == 1
 
 
-def test_off_topic_answers_in_a_row_accumulate_and_returning_to_the_topic_resets_them(tutor):
+def test_an_off_topic_answer_is_counted_and_returning_to_the_topic_resets_the_count(tutor):
     system = tutor(
         {
-            CallPoint.L3: [OFF_TOPIC, OFF_TOPIC, interpretation()],
+            CallPoint.L3: [OFF_TOPIC, interpretation()],
             CallPoint.L4: judgement(False),
-            CallPoint.L8: [speech(), REORIENT, REORIENT, INSIST],
+            CallPoint.L8: [speech(), REORIENT, INSIST],
         }
     )
     system.say(INTENT)
@@ -191,12 +191,10 @@ def test_off_topic_answers_in_a_row_accumulate_and_returning_to_the_topic_resets
 
     system.say("futebol")
     assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
-    system.say("videogame")
-    assert system.wait_for(lambda: len(system.tutor_lines()) == 3)
-    assert percept_value(system.env, "offtopic_counter") == 2
+    assert percept_value(system.env, "offtopic_counter") == 1
 
     system.say("Comi 3 pedaços")
-    assert system.wait_for(lambda: len(system.tutor_lines()) == 4)
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 3)
     assert percept_value(system.env, "offtopic_counter") == 0
     assert percept_value(system.env, "insistance_counter") == 1
 
