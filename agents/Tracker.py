@@ -24,7 +24,8 @@ class Tracker(Agent):
         *,
         llm: LLMClient,
     ) -> None:
-        super().__init__(agent_name)
+        # Um por vez: os equívocos precisam estar registrados antes da evidência que dispara o julgamento.
+        super().__init__(agent_name, max_intentions=1)
         self.llm = llm
         self.add(Belief("subject", subject, adds_event=False))
 
@@ -102,17 +103,6 @@ class Tracker(Agent):
         except LLMError as error:
             raise ActionFailed(str(error)) from error
 
-        self.add(
-            Goal(
-                "record_evidence",
-                (
-                    message_id,
-                    output.message_type.value,
-                    tuple(output.concept_ids),
-                    tuple(output.relation_ids),
-                ),
-            )
-        )
         for hit in output.misconceptions:
             self.add(
                 Goal(
@@ -126,6 +116,17 @@ class Tracker(Agent):
                     ),
                 )
             )
+        self.add(
+            Goal(
+                "record_evidence",
+                (
+                    message_id,
+                    output.message_type.value,
+                    tuple(output.concept_ids),
+                    tuple(output.relation_ids),
+                ),
+            )
+        )
 
     @pl(failure, Goal("interpret_message", Any))
     def message_not_interpreted(self, src, message_id) -> None:
