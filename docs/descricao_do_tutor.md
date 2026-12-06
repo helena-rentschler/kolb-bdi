@@ -126,4 +126,4 @@ A primeira implementação entrou na `main` pelo PR [helena-rentschler/kolb-bdi#
 
 Algumas escolhas foram feitas no código e ainda precisam do aval do grupo. A lacuna considera só os conceitos com o menor domínio, e não os k mais fracos. Um objetivo precisa de pelo menos um conceito ou uma relação, e não dos dois. Um equívoco só fica resolvido quando o subobjetivo de esclarecimento é cumprido, não quando é pulado. E o primeiro objetivo da sessão é o primeiro objetivo da fase EC no nível mais baixo da árvore.
 
-Ainda faltam as chamadas ao LLM, os julgamentos do Orchestrator, os Facilitators, identificadores nos objetivos e a interface com o aluno. Os detalhes da camada de IA (contratos, modelos, RAG, ferramentas, avaliação) estão em `arquitetura_camada_ia.md`, e os prompts de cada agente em `prompts_agentes.md`.
+Ainda faltam as chamadas ao LLM, os julgamentos do Orchestrator, os Facilitators e a interface com o aluno. Os detalhes da camada de IA (contratos, modelos, RAG, ferramentas, avaliação) estão em `arquitetura_camada_ia.md`, e os prompts de cada agente em `prompts_agentes.md`.

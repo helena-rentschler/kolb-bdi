@@ -218,7 +218,7 @@ sequenceDiagram
     Co->>Al: resposta
 ```
 
-O ambiente já oferece o que esse fluxo precisa: a intenção de aprendizagem, o pedido para encerrar, o objetivo atual, os contadores, os estados e tipos de objetivo, e as ações para registrar evidências e equívocos, cumprir e pular objetivos e navegar pelas fases. Falta dar identificadores aos objetivos, que os formulários de L5 exigem.
+O ambiente já oferece o que esse fluxo precisa: a intenção de aprendizagem, o pedido para encerrar, o objetivo atual, os contadores, os estados e tipos de objetivo, e as ações para registrar evidências e equívocos, cumprir e pular objetivos e navegar pelas fases. Os objetivos têm identificadores, que os formulários de L5 exigem.
 
 ## Avaliação
 
