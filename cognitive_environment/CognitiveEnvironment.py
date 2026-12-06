@@ -6,7 +6,7 @@ from maspy import ActionFailed, Environment, Percept
 from .CognitiveProfile import CognitiveProfile
 from .Evidence import Evidence
 from .KnowledgeGraph import Concept, KnowledgeGraph, Relation
-from .Message import Message
+from .Message import Message, MessageType
 from .MetacognitiveProfile import MetacognitiveProfile
 from .Misconception import Misconception
 from .ObjectiveTree import Objective, ObjectiveKind, ObjectiveTree
@@ -146,6 +146,22 @@ class CognitiveEnvironment(Environment):
         for target in (*evidence.target_concepts, *evidence.target_relations):
             graph.add_evidence(target)
         self.change(graph_percept, values=(graph,))
+        if evidence.type is MessageType.ANSWER:
+            self._create_or_change("evidence_to_judge", evidence.message.id)
+        return evidence
+
+    def recordFulfilment(self, agt, message_id: int, fulfilled: bool) -> Evidence:
+        """O julgamento (L4) da Evidência de uma resposta: cumpre ou não o Objetivo atual."""
+        percept = self._percept("evidences")
+        evidences = list(percept.values)
+        evidence = next((e for e in evidences if e.message.id == message_id), None)
+        if evidence is None:
+            raise ActionFailed(f"no_evidence_for_message_{message_id}")
+        evidence.fulfills_objective = fulfilled
+        self.change(percept, values=(evidences,))
+        pending = self.get(Percept("evidence_to_judge"), ck_values=False)
+        if pending is not None and pending.values == message_id:
+            self.delete(pending)
         return evidence
 
     def updateEvidence(

@@ -1,3 +1,6 @@
+import pytest
+from maspy import ActionFailed, Percept
+
 from cognitive_environment.KnowledgeGraph import KnowledgeGraph
 
 from tests.conftest import percept_value
@@ -61,6 +64,36 @@ def test_evidence_starts_unjudged_and_records_whether_it_fulfills_the_objective(
     env.updateEvidence("Orchestrator", evidence)
 
     assert env._percept("evidences").values[0].fulfills_objective is True
+
+
+def _evidence_of(env, text, message_type):
+    message = env.createMessage("Communicator", text, "User")
+    return env.createEvidence(
+        "Tracker", {"description": text, "type": message_type, "message": message.id}
+    )
+
+
+def test_only_an_answer_evidence_waits_for_judgement(env):
+    _evidence_of(env, "o que é denominador?", "Question")
+    assert env.get(Percept("evidence_to_judge"), ck_values=False) is None
+
+    _evidence_of(env, "é o número de baixo", "Answer")
+
+    assert percept_value(env, "evidence_to_judge") == 2
+
+
+def test_recording_the_judgement_sets_the_evidence_and_clears_the_pending_mark(env):
+    evidence = _evidence_of(env, "é o número de baixo", "Answer")
+
+    env.recordFulfilment("Orchestrator", evidence.message.id, True)
+
+    assert evidence.fulfills_objective is True
+    assert env.get(Percept("evidence_to_judge"), ck_values=False) is None
+
+
+def test_a_judgement_of_an_unknown_message_fails_the_action(env):
+    with pytest.raises(ActionFailed):
+        env.recordFulfilment("Orchestrator", 99, True)
 
 
 def _graph_with_one_concept(env):
