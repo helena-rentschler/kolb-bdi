@@ -59,6 +59,52 @@ class Orchestrator(Agent):
         # Ainda não há Objetivo atual para pular.
         self.clearFinishRequest()
 
+    # Carga cognitiva acima do limiar: o primeiro ramo, antes de equívoco e de cumprimento
+
+    @staticmethod
+    def can_relieve(objective) -> bool:
+        return (
+            objective.depth < MAX_DEPTH
+            and len(objective.children) < 4
+            and all(child.kind != "load_relief" for child in objective.children)
+        )
+
+    # A ordem importa: o MASPY executa o primeiro plano aplicável, e este vem antes de judge_answer.
+    @pl(
+        gain,
+        Belief("evidence_to_judge", Any, ENV_NAME),
+        [
+            Belief("current_goal", Any, ENV_NAME),
+            Belief("cognitive_overload", True, ENV_NAME),
+            ~Belief("current_goal_kind", "load_relief", ENV_NAME),
+        ],
+    )
+    def relieve_overload(self, src, message_id, objective) -> None:
+        self.add(Goal("relieve_load", message_id))
+
+    @pl(gain, Goal("relieve_load", Any), Belief("current_goal", Any, ENV_NAME))
+    def relieve_load(self, src, message_id, objective) -> None:
+        if not self.can_relieve(objective):
+            raise ActionFailed("no_room_for_load_relief")
+        try:
+            relief = self.createObjective(
+                f"Simplificar e organizar: {objective.description}",
+                "CA",
+                parent=objective,
+                target_concepts=objective.target_concepts,
+                target_relations=objective.target_relations,
+                kind="load_relief",
+            )
+        except ValueError as error:
+            raise ActionFailed(str(error)) from error
+        self.clearEvidenceToJudge()
+        self.setCurrentObjective(relief)
+        self.add(Goal("request_speech", "relieve_load"), instant=False)
+
+    @pl(failure, Goal("relieve_load", Any))
+    def relief_not_created(self, src, message_id) -> None:
+        self.add(Goal("judge_fulfilment", message_id))
+
     # Equívoco relevante para o Objetivo atual: o Orchestrator olha primeiro para o aluno
 
     def clarifiable_misconception(self, message_id, objective, misconceptions):
@@ -213,6 +259,15 @@ class Orchestrator(Agent):
         self.add(Goal("request_speech", "reorient"), instant=False)
 
     # Select next Kolb Phase
+
+    @pl(
+        gain,
+        Goal("select_next_kolb_phase", Any),
+        Belief("current_goal_kind", "load_relief", ENV_NAME),
+    )
+    def return_from_load_relief(self, src, kind) -> None:
+        self.returnToParentObjective()
+        self.add(Goal("request_speech", kind), instant=False)
 
     @pl(
         gain,
