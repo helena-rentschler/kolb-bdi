@@ -66,6 +66,60 @@ class Orchestrator(Agent):
         # Ainda não há Objetivo atual para pular.
         self.clearFinishRequest()
 
+    # Carga cognitiva acima do limiar: o primeiro ramo, antes de equívoco e de cumprimento
+
+    @staticmethod
+    def can_relieve(objective) -> bool:
+        return (
+            objective.depth < MAX_DEPTH
+            and len(objective.children) < 4
+            and all(child.kind != "load_relief" for child in objective.children)
+        )
+
+    def relief_takes_turn(self, objective) -> bool:
+        """Alívio de carga vem antes do esclarecimento: o aluno sobrecarregado não recebe os dois."""
+        return (
+            self.get(Belief("cognitive_overload", True, ENV_NAME), ck_src=False) is not None
+            and objective.kind != "load_relief"
+            and self.can_relieve(objective)
+        )
+
+    # A ordem importa: o MASPY executa o primeiro plano aplicável, e este vem antes de answer_to_judge.
+    @pl(
+        gain,
+        Belief("evidence_to_judge", Any, ENV_NAME),
+        [
+            Belief("current_goal", Any, ENV_NAME),
+            Belief("cognitive_overload", True, ENV_NAME),
+            ~Belief("current_goal_kind", "load_relief", ENV_NAME),
+        ],
+    )
+    def relieve_overload(self, src, message_id, objective) -> None:
+        self.add(Goal("relieve_load", message_id))
+
+    @pl(gain, Goal("relieve_load", Any), Belief("current_goal", Any, ENV_NAME))
+    def relieve_load(self, src, message_id, objective) -> None:
+        if not self.can_relieve(objective):
+            raise ActionFailed("no_room_for_load_relief")
+        try:
+            relief = self.createObjective(
+                f"Simplificar e organizar: {objective.description}",
+                "CA",
+                parent=objective,
+                target_concepts=objective.target_concepts,
+                target_relations=objective.target_relations,
+                kind="load_relief",
+            )
+        except ValueError as error:
+            raise ActionFailed(str(error)) from error
+        self.clearEvidenceToJudge()
+        self.setCurrentObjective(relief)
+        self.add(Goal("request_speech", "relieve_load"), instant=False)
+
+    @pl(failure, Goal("relieve_load", Any))
+    def relief_not_created(self, src, message_id) -> None:
+        self.add(Goal("judge_answer", message_id))
+
     # Equívoco relevante para o Objetivo atual: o Orchestrator olha primeiro para o aluno
 
     def clarifiable_misconception(self, message_id, objective, misconceptions):
@@ -99,6 +153,8 @@ class Orchestrator(Agent):
     )
     def review_misconception(self, src, message_id, objective, misconceptions) -> None:
         self.clearMisconceptionToReview()
+        if self.relief_takes_turn(objective):
+            return
         misconception = self.clarifiable_misconception(message_id, objective, misconceptions)
         if misconception is not None:
             self.add(Goal("clarify_misconception", misconception))
@@ -150,9 +206,14 @@ class Orchestrator(Agent):
 
     # Resposta do aluno: a Evidência criada pelo Tracker é julgada contra o Objetivo atual (L4)
 
+    # A ordem importa: relieve_overload vem antes e, sem espaço para o alívio, devolve o turno a judge_answer.
+    @pl(gain, Belief("evidence_to_judge", Any, ENV_NAME), Belief("current_goal", Any, ENV_NAME))
+    def answer_to_judge(self, src, message_id, objective) -> None:
+        self.add(Goal("judge_answer", message_id))
+
     @pl(
         gain,
-        Belief("evidence_to_judge", Any, ENV_NAME),
+        Goal("judge_answer", Any),
         [
             Belief("current_goal", Any, ENV_NAME),
             Belief("misconceptions", Any, ENV_NAME),
@@ -168,7 +229,7 @@ class Orchestrator(Agent):
 
     @pl(
         gain,
-        Belief("evidence_to_judge", Any, ENV_NAME),
+        Goal("judge_answer", Any),
         [
             Belief("current_goal", Any, ENV_NAME),
             Belief("misconceptions", Any, ENV_NAME),
@@ -394,7 +455,18 @@ class Orchestrator(Agent):
         Goal("select_next_kolb_phase", Any),
         Belief("current_goal_kind", "clarification", ENV_NAME),
     )
-    def return_to_parent_objective(self, src, kind) -> None:
+    def return_from_clarification(self, src, kind) -> None:
+        self.return_to_parent(kind)
+
+    @pl(
+        gain,
+        Goal("select_next_kolb_phase", Any),
+        Belief("current_goal_kind", "load_relief", ENV_NAME),
+    )
+    def return_from_load_relief(self, src, kind) -> None:
+        self.return_to_parent(kind)
+
+    def return_to_parent(self, kind) -> None:
         self.returnToParentObjective()
         self.add(Goal("request_speech", kind), instant=False)
 
