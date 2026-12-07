@@ -32,9 +32,9 @@ class Tutor:
         self.llm = FakeLLM(responses, log_path=self.log_path)
         self.env = CognitiveEnvironment(ENV_NAME, user_id="aluno")
         self.communicator = Communicator()
-        self.orchestrator = Orchestrator()
+        self.orchestrator = Orchestrator(llm=self.llm)
         self.facilitators = [cls(self.llm) for cls in (FacilitatorEC, FacilitatorOR, FacilitatorCA, FacilitatorEA)]
-        self.agents = [self.communicator, Tracker(), self.orchestrator, *self.facilitators]
+        self.agents = [self.communicator, Tracker(llm=self.llm), self.orchestrator, *self.facilitators]
         Admin().connect_to([self.communicator, self.agents[1], self.orchestrator], self.env)
         Admin().start_agents(self.agents)
         Admin().start_event.set()  # o start_system faria isso, mas ele bloqueia
