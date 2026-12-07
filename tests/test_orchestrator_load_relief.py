@@ -123,7 +123,7 @@ def test_a_high_load_inside_the_relief_does_not_create_another_one(tutor):
         tutor,
         tracker=overloaded(),
         judgements=judgement(False),
-        speeches=[speech(), speech("relieve_load", "CA", RELIEF_SPEECH), speech("insist", "CA", "Mais um passo: qual é o 4?")],
+        speeches=[speech(), speech("relieve_load", "CA", RELIEF_SPEECH), speech("confirm", "CA", "Mais um passo: qual é o 4?")],
     )
     parent = percept_value(system.env, "current_goal")
     strain(system)
@@ -138,7 +138,7 @@ def test_a_high_load_inside_the_relief_does_not_create_another_one(tutor):
     assert parent.children == (relief,)
     assert relief.children == ()
     assert percept_value(system.env, "current_goal") is relief
-    assert "insist" in system.calls()[-1]["input"]
+    assert "confirm" in system.calls()[-1]["input"]
 
 
 def test_without_room_for_a_relief_subobjective_the_answer_is_judged_normally(tutor):
@@ -146,7 +146,7 @@ def test_without_room_for_a_relief_subobjective_the_answer_is_judged_normally(tu
         tutor,
         tracker=overloaded(),
         judgements=judgement(False),
-        speeches=[speech(), speech("insist", "EC", "Pense de novo na pizza. Que fração foi comida?")],
+        speeches=[speech(), speech("confirm", "EC", "Pense de novo na pizza. Que fração foi comida?")],
     )
     parent = percept_value(system.env, "current_goal")
     for phase in ("EC", "OR", "CA", "EA"):
