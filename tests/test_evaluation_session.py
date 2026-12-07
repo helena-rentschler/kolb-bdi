@@ -29,6 +29,7 @@ def models(tmp_path, *, student=STUDENT_TURNS, tutor=None):
         or {
             CallPoint.L3: [tracker_output(misconceptions=True), tracker_output(), tracker_output()],
             CallPoint.L4: [judgement(True, "3/4"), judgement(True, "3/4")],
+            CallPoint.L8J: {"reveals_answer": False, "evidence": ""},
             CallPoint.L8: [
                 speech(),
                 speech("clarify", "EC", CLARIFY_SPEECH),
@@ -96,7 +97,8 @@ def test_the_report_comes_from_the_jsonl_log(tmp_path):
     assert report["calls"]["L3"]["calls"] == 3
     assert report["calls"]["L4"]["calls"] == 2
     assert report["calls"]["L8"]["calls"] == 4
-    assert report["calls_per_turn"][1] == ["L3", "L8"]
+    assert report["calls"]["L8J"]["calls"] == 4
+    assert report["calls_per_turn"][1] == ["L3", "L8", "L8J"]
     assert all(row["failed"] == 0 for row in report["calls"].values())
     markdown = render_markdown(report)
     assert "Turnos até o equívoco ser resolvido: 2" in markdown
