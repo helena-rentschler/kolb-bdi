@@ -176,11 +176,23 @@ class FacilitatorChoiceOutput(Form):
     phase: KolbPhase
 
 
+class ExampleClaim(Form):
+    """Uma afirmação sobre o exemplo proposto, no formato de `check_test_case`."""
+
+    property: str
+    input: dict[str, str]
+
+
 class FacilitatorOutput(Form):
     text: Annotated[str, Field(min_length=1)]
     kind: ComposeKind
     phase: KolbPhase
-    test_case: list[str] | None
+    test_case: list[ExampleClaim] | None
+
+
+class AnswerJudgeOutput(Form):
+    reveals_answer: bool
+    evidence: str
 
 
 def _closed(ids: Iterable[str], extra: Iterable[str] = ()):
