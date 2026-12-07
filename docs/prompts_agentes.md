@@ -12,6 +12,9 @@ Esta especificação define os prompts que o tutor envia ao LLM local (`qwen3:8b
 | `lacuna_phases` | Orchestrator | L6 | Escolher as fases de que a **Lacuna** precisa |
 | `free_facilitator` | Orchestrator | L7 | Escolher o facilitador para uma mensagem que não é resposta |
 | `facilitator_ec`, `_or`, `_ca`, `_ea` | Facilitator da fase | L8 | Redigir a intervenção |
+| `simulated_student` | Aluno simulado (avaliação) | SIM | Escrever a próxima mensagem do aluno, com o equívoco plantado |
+
+O ponto SIM não faz parte do tutor: é do aluno simulado da avaliação ponta a ponta (`arquitetura_camada_ia.md`, seção "Avaliação").
 
 L1 (grafo) e L2 (árvore) estão fora do escopo enquanto o grafo e a árvore forem carregados de arquivos. O Communicator não usa LLM.
 
@@ -80,6 +83,14 @@ Usado quando `message_type` não é `Answer`.
 **Entradas:** a mensagem e o assunto da sessão.
 
 **Saída:** a Fase de Kolb mais adequada para atender ao pedido.
+
+## `simulated_student` (SIM)
+
+Usado só na avaliação ponta a ponta, para o aluno simulado falar com o tutor.
+
+**Entradas:** o assunto, o equívoco plantado, o estilo (confiante e errado, inseguro ou fora do assunto) e a conversa até agora.
+
+**Saída:** `{"text": str}`, a próxima mensagem do aluno, com no máximo duas frases curtas.
 
 ## `facilitator_<fase>` (L8)
 
