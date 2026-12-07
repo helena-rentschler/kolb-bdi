@@ -1,0 +1,40 @@
+# Quando um PR é mergeado, os PRs abertos que usavam a branch dele como base passam a
+# usar a base do PR mergeado (normalmente a main). Sem isso, apagar a branch mergeada
+# fecha os PRs empilhados sobre ela, e mergear um deles leva o código para uma branch
+# que não chega à main.
+#
+# pull_request_target roda sempre a versão deste arquivo que está na main, inclusive
+# para PRs mergeados em outras branches; o job não faz checkout de código de PR.
+name: Redireciona PRs empilhados
+
+on:
+  pull_request_target:
+    types: [closed]
+
+permissions:
+  pull-requests: write
+  contents: read
+
+jobs:
+  redireciona:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Troca a base dos PRs que dependiam da branch mergeada
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          MERGED_HEAD: ${{ github.event.pull_request.head.ref }}
+          NEW_BASE: ${{ github.event.pull_request.base.ref }}
+          MERGED_PR: ${{ github.event.pull_request.number }}
+        run: |
+          prs=$(gh pr list --repo "$REPO" --base "$MERGED_HEAD" --state open --json number --jq '.[].number')
+          if [ -z "$prs" ]; then
+            echo "Nenhum PR aberto usa $MERGED_HEAD como base."
+            exit 0
+          fi
+          for pr in $prs; do
+            gh pr edit "$pr" --repo "$REPO" --base "$NEW_BASE"
+            gh pr comment "$pr" --repo "$REPO" --body "Base trocada de \`$MERGED_HEAD\` para \`$NEW_BASE\` porque o #$MERGED_PR foi mergeado."
+            echo "PR #$pr: base $MERGED_HEAD -> $NEW_BASE"
+          done
