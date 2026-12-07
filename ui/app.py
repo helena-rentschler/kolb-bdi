@@ -14,6 +14,8 @@ from typing import Any
 
 from nicegui import app, ui
 
+from llm.OllamaClient import OllamaClient
+
 from .graph_view import graph_from_knowledge
 from .session import ChatLine, Summary, TutorSession
 from .trail import Trail, trail_from_tree
@@ -269,7 +271,7 @@ def main() -> None:
     args = parser.parse_args()
 
     global session
-    session = TutorSession()
+    session = TutorSession(OllamaClient())
     session.start()
     app.on_shutdown(session.stop)
     ui.run(title="Tutor", host=HOST, port=args.port, reload=False, show=not args.no_browser)

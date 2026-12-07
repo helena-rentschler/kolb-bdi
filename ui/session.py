@@ -13,12 +13,14 @@ from typing import Any
 from maspy import Admin, Belief, Percept
 
 from agents.Communicator import Communicator
+from agents.Facilitator import FacilitatorCA, FacilitatorEA, FacilitatorEC, FacilitatorOR
 from agents.Orchestrator import Orchestrator
 from agents.Tracker import Tracker
 from cognitive_environment.CognitiveEnvironment import CognitiveEnvironment
 from cognitive_environment.KnowledgeGraph import KnowledgeGraph
 from cognitive_environment.Misconception import Misconception
 from cognitive_environment.ObjectiveTree import Objective, ObjectiveTree
+from llm.LLMClient import LLMClient
 
 from .trail import find_objective
 
@@ -56,12 +58,23 @@ class Summary:
 
 
 class TutorSession:
-    def __init__(self, subject: str = "fracoes", user_id: str = "aluno") -> None:
+    def __init__(
+        self, llm: LLMClient, subject: str = "fracoes", user_id: str = "aluno"
+    ) -> None:
         self.admin = Admin()
         self.env = CognitiveEnvironment(user_id=user_id)
         self.communicator = Communicator()
-        self._agents = [self.communicator, Tracker(subject=subject), Orchestrator(subject=subject)]
-        self.admin.connect_to(self._agents, self.env)
+        in_environment = [
+            self.communicator,
+            Tracker(subject=subject, llm=llm),
+            Orchestrator(subject=subject, llm=llm),
+        ]
+        facilitators = [
+            cls(llm, subject=subject)
+            for cls in (FacilitatorEC, FacilitatorOR, FacilitatorCA, FacilitatorEA)
+        ]
+        self._agents = [*in_environment, *facilitators]
+        self.admin.connect_to(in_environment, self.env)
         self._lock = Lock()
         self._ui_started = False
         self._summary: Summary | None = None
