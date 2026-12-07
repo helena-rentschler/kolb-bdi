@@ -1,0 +1,170 @@
+import shutil
+
+from llm.LLMClient import CallPoint
+from llm.prompts import PROMPTS_DIR
+from tests.conftest import percept_value
+from tests.test_facilitators import INTENT, speech, tutor  # noqa: F401 (fixture)
+from tests.test_orchestrator_decomposition import REINFORCE, know
+from tests.test_orchestrator_fulfilment import INSIST, interpretation, judgement
+
+NEXT_REINFORCE = speech("reinforce", "OR", "O que você nota na pizza dividida?")
+LAST_REINFORCE = speech("reinforce", "CA", "Como você explicaria o que o 3 e o 4 contam?")
+BACK_TO_PARENT = speech("new_objective", "EC", "Voltando à pizza: que fração você comeu?")
+AGAIN = speech("reinforce", "EC", "Tente de novo com a pizza inteira. Em quantas partes ela foi dividida?")
+
+MESSAGE = "A pizza tem 4 partes iguais e eu comi 3 delas"
+
+
+def fulfilment(open_ids, fulfilled, quote=MESSAGE):
+    return {
+        "fulfilled_ids": list(fulfilled),
+        "quotes": {i: (quote if i in fulfilled else "") for i in open_ids},
+    }
+
+
+def start_reinforcing(tutor, tmp_path, *, speeches):
+    """Duas respostas travadas decompõem o objetivo em reforços EC, OR e CA."""
+    prompts = tmp_path / "prompts"
+    shutil.copytree(PROMPTS_DIR, prompts)
+    (prompts / "lacuna_phases_v1.md").write_text("$lacuna $mensagem", encoding="utf-8")
+    (prompts / "reinforcement_fulfilment_v1.md").write_text("$reforcos | $mensagem", encoding="utf-8")
+    system = tutor(
+        {
+            CallPoint.L3: interpretation(),
+            CallPoint.L4: judgement(False),
+            CallPoint.L5: [],
+            CallPoint.L6: {"phases": ["EC", "OR", "CA"]},
+            CallPoint.L8: [speech(), INSIST, REINFORCE, *speeches],
+        }
+    )
+    system.llm.prompts_dir = prompts
+    system.say(INTENT)
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 1)
+    parent = percept_value(system.env, "current_goal")
+    know(system, "c2", mastery=0.1, confidence=0.9)
+    system.say("Comi 3 pedaços")
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
+    system.say("Comi 3 pedaços de novo")
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 3)
+    return system, parent, [c.id for c in parent.children]
+
+
+def answer(system, ids, fulfilled, lines):
+    system.llm._responses[CallPoint.L5].append(fulfilment(ids, fulfilled))
+    system.say(MESSAGE)
+    assert system.wait_for(lambda: len(system.tutor_lines()) == lines)
+
+
+def l_calls(system, point):
+    return [c for c in system.calls() if c["call_point"] == point]
+
+
+def test_with_open_reinforcements_the_answer_goes_to_l5_and_not_to_l4(tutor, tmp_path):
+    system, parent, (ec, or_, ca) = start_reinforcing(tutor, tmp_path, speeches=[NEXT_REINFORCE])
+    l4_before = len(l_calls(system, "L4"))
+
+    answer(system, [ec, or_, ca], [ec], 4)
+
+    assert len(l_calls(system, "L4")) == l4_before
+    (l5,) = l_calls(system, "L5")
+    assert MESSAGE in l5["input"]
+    assert all(i in l5["input"] for i in (ec, or_, ca))
+    evidence = percept_value(system.env, "evidences")[-1]
+    assert evidence.fulfills_objective is True
+
+
+def test_each_fulfilled_reinforcement_closes_and_the_session_moves_to_the_next_open_one(tutor, tmp_path):
+    system, parent, (ec, or_, ca) = start_reinforcing(
+        tutor, tmp_path, speeches=[NEXT_REINFORCE, LAST_REINFORCE]
+    )
+    first, second, third = parent.children
+    before = percept_value(system.env, "knowledge_graph").get_concept("c2").mastery
+
+    answer(system, [ec, or_, ca], [ec], 4)
+
+    assert first.status == "fulfilled" and second.is_open
+    assert percept_value(system.env, "knowledge_graph").get_concept("c2").mastery > before
+    assert percept_value(system.env, "current_goal") is second
+    assert percept_value(system.env, "current_goal_kind") == "reinforcement"
+    last = system.calls()[-1]
+    assert last["prompt_version"] == "facilitator_or_v1" and "reinforce" in last["input"]
+
+    answer(system, [or_, ca], [or_], 5)
+
+    assert second.status == "fulfilled" and third.is_open
+    assert percept_value(system.env, "current_goal") is third
+    l5_second = l_calls(system, "L5")[1]
+    assert ec not in l5_second["input"] and ca in l5_second["input"]
+    assert system.calls()[-1]["prompt_version"] == "facilitator_ca_v1"
+
+
+def test_the_last_fulfilled_reinforcement_closes_the_gap_and_returns_to_the_parent(tutor, tmp_path):
+    system, parent, (ec, or_, ca) = start_reinforcing(
+        tutor, tmp_path, speeches=[NEXT_REINFORCE, LAST_REINFORCE, BACK_TO_PARENT]
+    )
+    answer(system, [ec, or_, ca], [ec], 4)
+    answer(system, [or_, ca], [or_], 5)
+    system.env.incrementInsistance("test")
+    system.env.incrementOfftopic("test")
+
+    answer(system, [ca], [ca], 6)
+
+    assert all(c.status == "fulfilled" for c in parent.children)
+    assert parent.is_open
+    assert percept_value(system.env, "current_goal") is parent
+    assert percept_value(system.env, "current_goal_kind") == "normal"
+    assert parent.kolb_phase == "EC"
+    assert percept_value(system.env, "insistance_counter") == 0
+    assert percept_value(system.env, "offtopic_counter") == 0
+    assert system.tutor_lines()[-1] == BACK_TO_PARENT["text"]
+    last = system.calls()[-1]
+    assert last["prompt_version"] == "facilitator_ec_v1" and "new_objective" in last["input"]
+
+
+def test_one_message_can_fulfil_several_reinforcements_at_once(tutor, tmp_path):
+    system, parent, (ec, or_, ca) = start_reinforcing(
+        tutor, tmp_path, speeches=[LAST_REINFORCE]
+    )
+    first, second, third = parent.children
+
+    answer(system, [ec, or_, ca], [ec, or_], 4)
+
+    assert first.status == second.status == "fulfilled"
+    assert third.is_open
+    assert percept_value(system.env, "current_goal") is third
+    assert len(l_calls(system, "L5")) == 1
+
+
+def test_one_message_that_fulfils_all_the_reinforcements_returns_to_the_parent(tutor, tmp_path):
+    system, parent, (ec, or_, ca) = start_reinforcing(tutor, tmp_path, speeches=[BACK_TO_PARENT])
+
+    answer(system, [ec, or_, ca], [ec, or_, ca], 4)
+
+    assert all(c.status == "fulfilled" for c in parent.children)
+    assert percept_value(system.env, "current_goal") is parent
+    assert system.tutor_lines()[-1] == BACK_TO_PARENT["text"]
+
+
+def test_an_answer_that_fulfils_none_keeps_the_reinforcement_and_asks_again(tutor, tmp_path):
+    system, parent, (ec, or_, ca) = start_reinforcing(tutor, tmp_path, speeches=[AGAIN])
+    first = parent.children[0]
+
+    answer(system, [ec, or_, ca], [], 4)
+
+    assert all(c.is_open for c in parent.children)
+    assert percept_value(system.env, "current_goal") is first
+    evidence = percept_value(system.env, "evidences")[-1]
+    assert evidence.fulfills_objective is False
+    assert "reinforce" in system.calls()[-1]["input"]
+    assert percept_value(system.env, "knowledge_graph").get_concept("c2").mastery == 0.1
+
+
+def test_an_invalid_l5_output_leaves_the_reinforcements_open(tutor, tmp_path):
+    system, parent, (ec, or_, ca) = start_reinforcing(tutor, tmp_path, speeches=[])
+    system.llm._responses[CallPoint.L5].append({"fulfilled_ids": ["o99"], "quotes": {}})
+
+    system.say(MESSAGE)
+
+    assert system.wait_for(lambda: len(l_calls(system, "L5")) >= 1)
+    assert all(c.is_open for c in parent.children)
+    assert system.orchestrator.running

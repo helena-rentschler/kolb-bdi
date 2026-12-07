@@ -7,12 +7,14 @@ from cognitive_environment.KnowledgeGraph import Relation
 from cognitive_environment.mock_data import load_mock
 from llm.LLMClient import CallPoint, LLMClient, LLMError
 from llm.compose import build_compose_request
-from llm.forms import LacunaPhasesOutput, fulfilment_form
+from llm.forms import LacunaPhasesOutput, fulfilment_form, reinforcement_fulfilment_form
 
 FULFILMENT_PROMPT = "fulfilment"
 FULFILMENT_PROMPT_VERSION = 1
 LACUNA_PROMPT = "lacuna_phases"
 LACUNA_PROMPT_VERSION = 1
+REINFORCEMENT_PROMPT = "reinforcement_fulfilment"
+REINFORCEMENT_PROMPT_VERSION = 1
 
 
 class Orchestrator(Agent):
@@ -61,10 +63,26 @@ class Orchestrator(Agent):
     @pl(
         gain,
         Belief("evidence_to_judge", Any, ENV_NAME),
-        Belief("current_goal", Any, ENV_NAME),
+        [
+            Belief("current_goal", Any, ENV_NAME),
+            ~Belief("current_goal_kind", "reinforcement", ENV_NAME),
+        ],
     )
     def judge_answer(self, src, message_id, objective) -> None:
         self.add(Goal("judge_fulfilment", message_id))
+
+    # Com Subobjetivos de reforço abertos, a resposta vai para L5 em vez de L4
+
+    @pl(
+        gain,
+        Belief("evidence_to_judge", Any, ENV_NAME),
+        [
+            Belief("current_goal", Any, ENV_NAME),
+            Belief("current_goal_kind", "reinforcement", ENV_NAME),
+        ],
+    )
+    def judge_reinforced_answer(self, src, message_id, objective) -> None:
+        self.add(Goal("judge_reinforcements", message_id))
 
     @pl(
         gain,
@@ -215,6 +233,63 @@ class Orchestrator(Agent):
     def request_reinforcement(self, src, current, messages) -> None:
         request = build_compose_request("reinforce", current, messages, focus=current.description)
         self.send(f"Facilitator_{request.phase}", achieve, Goal("compose", (request.phase, request)))
+
+    # Fechamento da lacuna: o LLM diz quais reforços abertos a resposta cumpre
+
+    @pl(
+        gain,
+        Goal("judge_reinforcements", Any),
+        [Belief("current_goal", Any, ENV_NAME), Belief("messages", Any, ENV_NAME)],
+    )
+    def judge_reinforcements(self, src, message_id, current, messages) -> None:
+        message = next(m for m in messages if m.id == message_id)
+        open_reinforcements = [c for c in current.parent.children if self.is_open_reinforcement(c)]
+        try:
+            judgement = self.llm.ask(
+                CallPoint.L5,
+                reinforcement_fulfilment_form(
+                    message.content, open_objective_ids=[c.id for c in open_reinforcements]
+                ),
+                message_id=message_id,
+                prompt_name=REINFORCEMENT_PROMPT,
+                version=REINFORCEMENT_PROMPT_VERSION,
+                variables={
+                    "reforcos": "\n".join(
+                        f"- {c.id} ({c.kolb_phase}): {c.description}" for c in open_reinforcements
+                    ),
+                    "mensagem": message.content,
+                },
+            )
+        except LLMError as error:
+            raise ActionFailed(str(error)) from error
+        self.recordFulfilment(message_id, bool(judgement.fulfilled_ids))
+        for objective_id in judgement.fulfilled_ids:
+            self.markObjectiveFulfilled(objective_id)
+        self.add(Goal("reinforcements_judged", message_id))
+
+    @staticmethod
+    def is_open_reinforcement(objective) -> bool:
+        return objective.kind == "reinforcement" and objective.is_open
+
+    @pl(failure, Goal("judge_reinforcements", Any))
+    def reinforcements_not_judged(self, src, message_id) -> None:
+        self.print(f"Mensagem {message_id} sem julgamento dos reforços: o LLM não devolveu uma saída válida.")
+
+    @pl(gain, Goal("reinforcements_judged", Any), Belief("current_goal", Any, ENV_NAME))
+    def continue_reinforcements(self, src, message_id, current) -> None:
+        # Os reforços cumpridos já foram encerrados: o próximo aberto é o próximo a trabalhar.
+        pending = [c for c in current.parent.children if self.is_open_reinforcement(c)]
+        if pending:
+            self.setCurrentObjective(pending[0])
+            self.add(Goal("request_reinforcement"), instant=False)
+        else:
+            # A lacuna fechou: de volta ao objetivo pai, na fase em que estava.
+            self.returnToParentObjective()
+            self.add(Goal("request_speech", "new_objective"), instant=False)
+
+    @pl(failure, Goal("reinforcements_judged", Any))
+    def reinforcements_not_continued(self, src, message_id) -> None:
+        self.print("Não foi possível voltar ao objetivo pai depois dos reforços.")
 
     # Select next Kolb Phase
 
