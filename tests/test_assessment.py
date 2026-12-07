@@ -1,7 +1,14 @@
 import pytest
 
 from cognitive_environment.KnowledgeGraph import Concept
-from cognitive_environment.assessment import is_off_topic, lacuna, relevance_to_objective, weight
+from cognitive_environment.assessment import (
+    behavior_load,
+    cognitive_load,
+    is_off_topic,
+    lacuna,
+    relevance_to_objective,
+    weight,
+)
 
 
 def concept(cid, *, importance=1.0, mastery=0.0, confidence=0.0):
@@ -44,3 +51,47 @@ def test_lacuna_keeps_only_confident_targets_with_the_lowest_mastery():
 
 def test_lacuna_is_empty_when_no_target_is_confident_enough():
     assert lacuna([concept("a", confidence=0.5), concept("b", confidence=0.1)]) == ()
+
+
+def behavior(**changes):
+    signals = dict(
+        insistance=0,
+        offtopic=0,
+        help_requests=0,
+        window=3,
+        length=40,
+        previous_lengths=[],
+        misconception_reappeared=False,
+    )
+    return behavior_load(**(signals | changes))
+
+
+def test_behavior_load_is_zero_without_signals_and_one_with_all_of_them():
+    assert behavior() == 0
+    assert behavior(
+        insistance=2, offtopic=2, help_requests=3, length=5, previous_lengths=[40, 60],
+        misconception_reappeared=True,
+    ) == pytest.approx(1.0)
+
+
+def test_each_behavior_signal_weighs_a_fifth():
+    assert behavior(insistance=1) == pytest.approx(0.5 / 5)
+    assert behavior(offtopic=2) == pytest.approx(1 / 5)
+    assert behavior(help_requests=1) == pytest.approx(1 / 3 / 5)
+    assert behavior(misconception_reappeared=True) == pytest.approx(1 / 5)
+
+
+def test_counters_beyond_their_limits_do_not_pass_one():
+    assert behavior(insistance=9, offtopic=9, help_requests=9) == pytest.approx(3 / 5)
+
+
+def test_a_message_half_the_usual_size_counts_as_shortening_but_the_first_does_not():
+    assert behavior(length=20, previous_lengths=[40, 40]) == pytest.approx(1 / 5)
+    assert behavior(length=21, previous_lengths=[40, 40]) == 0
+    assert behavior(length=1, previous_lengths=[]) == 0
+
+
+def test_final_load_mixes_text_and_behavior_with_alpha():
+    assert cognitive_load(1.0, 0.0) == pytest.approx(0.5)
+    assert cognitive_load(0.0, 1.0) == pytest.approx(0.5)
+    assert cognitive_load(0.4, 0.8) == pytest.approx(0.6)
