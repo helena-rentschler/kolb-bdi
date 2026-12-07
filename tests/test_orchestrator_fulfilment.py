@@ -130,3 +130,87 @@ def test_the_compose_request_carries_the_id_of_the_objective():
     request = build_compose_request("new_objective", first_ec_objective(), [])
 
     assert request.objective_id == first_ec_objective().id
+
+
+
+OFF_TOPIC = interpretation() | {"concept_ids": ["c8"], "relation_ids": []}
+REORIENT = speech("reorient", "EC", "Entendi. Vamos voltar à pizza: que fração foi comida?")
+INSIST = speech("insist", "EC", "Pense de novo na pizza. Que fração foi comida?")
+
+
+def test_an_on_topic_answer_that_does_not_fulfil_raises_only_the_insistance_counter(tutor):
+    system = start_session(tutor, judgements=judgement(False), speeches=[speech(), INSIST])
+    system.env.incrementOfftopic("test")
+
+    system.say("Comi 3 pedaços")
+
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
+    assert percept_value(system.env, "insistance_counter") == 1
+    assert percept_value(system.env, "offtopic_counter") == 0
+    assert "insist" in system.calls()[-1]["input"]
+
+
+def test_an_off_topic_answer_reorients_in_the_same_phase(tutor):
+    system = start_session(tutor, tracker=OFF_TOPIC, judgements=judgement(False), speeches=[speech(), REORIENT])
+    first = percept_value(system.env, "current_goal")
+
+    system.say("Gosto de futebol")
+
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
+    assert percept_value(system.env, "offtopic_counter") == 1
+    assert percept_value(system.env, "insistance_counter") == 0
+    assert percept_value(system.env, "current_goal") is first
+    assert "reorient" in system.calls()[-1]["input"]
+    assert system.calls()[-1]["prompt_version"] == "facilitator_ec_v1"
+
+
+def test_a_message_with_no_target_counts_as_off_topic(tutor):
+    system = start_session(
+        tutor,
+        tracker=OFF_TOPIC | {"concept_ids": []},
+        judgements=judgement(False),
+        speeches=[speech(), REORIENT],
+    )
+
+    system.say("hoje está chovendo")
+
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
+    assert percept_value(system.env, "offtopic_counter") == 1
+
+
+def test_off_topic_answers_in_a_row_accumulate_and_returning_to_the_topic_resets_them(tutor):
+    system = tutor(
+        {
+            CallPoint.L3: [OFF_TOPIC, OFF_TOPIC, interpretation()],
+            CallPoint.L4: judgement(False),
+            CallPoint.L8: [speech(), REORIENT, REORIENT, INSIST],
+        }
+    )
+    system.say(INTENT)
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 1)
+
+    system.say("futebol")
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
+    system.say("videogame")
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 3)
+    assert percept_value(system.env, "offtopic_counter") == 2
+
+    system.say("Comi 3 pedaços")
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 4)
+    assert percept_value(system.env, "offtopic_counter") == 0
+    assert percept_value(system.env, "insistance_counter") == 1
+
+
+def test_both_counters_reset_when_the_objective_changes(tutor):
+    system = start_session(tutor, judgements=[judgement(False), judgement(True)],
+                           speeches=[speech(), INSIST, speech("new_objective", "OR", NEXT_SPEECH)])
+
+    system.say("Comi 3 pedaços")
+    assert system.wait_for(lambda: percept_value(system.env, "insistance_counter") == 1)
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
+    system.env.incrementOfftopic("test")
+
+    system.say(ANSWER)
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 3)
+    assert percept_value(system.env, "insistance_counter") == 0
+    assert percept_value(system.env, "offtopic_counter") == 0
