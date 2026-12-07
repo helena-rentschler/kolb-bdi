@@ -519,6 +519,7 @@ class CognitiveEnvironment(Environment):
             raise ValueError("O objetivo atual precisa estar aberto.")
         self._create_or_change("current_goal", objective)
         self._create_or_change("current_goal_id", objective.id)
+        self._create_or_change("current_goal_kind", objective.kind)
         self._set_counter("insistance_counter", 0)
         self._set_counter("offtopic_counter", 0)
         return objective
@@ -563,6 +564,13 @@ class CognitiveEnvironment(Environment):
     def _set_counter(self, name: str, value: int) -> int:
         self.change(self._percept(name), values=(value,))
         return value
+
+    def returnToParentObjective(self, agt) -> Objective:
+        """Encerrado um subobjetivo criado na sessão, a sessão volta ao objetivo pai."""
+        current = self._percept("current_goal").values
+        if current.parent is None or not current.parent.is_open:
+            raise ActionFailed("no_open_parent_objective")
+        return self.setCurrentObjective(agt, current.parent)
 
     def selectFirstObjective(self, agt) -> Objective:
         """O primeiro objetivo da sessão: o primeiro objetivo aberto do ramo EC."""
