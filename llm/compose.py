@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 from cognitive_environment.Message import Message
 from cognitive_environment.ObjectiveTree import KolbPhase, Objective
+from llm.config import RECENT_INTERVENTIONS
 from llm.forms import ComposeKind
 
 HISTORY_SIZE = 4
@@ -31,8 +32,10 @@ class ComposeRequest:
     focus: str | None
     """O equívoco ou a lacuna em foco, quando houver."""
     history: tuple[str, ...]
+    recent: tuple[str, ...] = ()
+    """As últimas falas do tutor, para o prompt e para a conferência de repetição."""
 
-    def prompt_variables(self) -> dict[str, str]:
+    def prompt_variables(self, *, correction: str | None = None, properties: str = "") -> dict[str, str]:
         return {
             "tipo": self.kind,
             "fase": self.phase,
@@ -41,6 +44,9 @@ class ComposeRequest:
             "relacoes": _lines(label for _, label in self.relations),
             "foco": self.focus or "nenhum",
             "historico": _lines(self.history),
+            "recentes": _lines(self.recent),
+            "correcao": correction or "nenhuma",
+            "propriedades": properties or "nenhuma",
         }
 
 
@@ -80,4 +86,7 @@ def build_compose_request(
             f"{'Aluno' if message.role == 'User' else 'Tutor'}: {message.content}"
             for message in messages[-HISTORY_SIZE:]
         ),
+        recent=tuple(
+            message.content for message in messages if message.role != "User"
+        )[-RECENT_INTERVENTIONS:],
     )
