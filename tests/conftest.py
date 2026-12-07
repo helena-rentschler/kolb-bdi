@@ -15,6 +15,15 @@ def env() -> CognitiveEnvironment:
     return CognitiveEnvironment(f"test_env_{next(_names)}", user_id="aluno")
 
 
+@pytest.fixture
+def fracoes(env):
+    """A sessão de frações logo depois da intenção de aprendizagem."""
+    env.loadKnowledgeGraph("Tracker", load_mock("fracoes", "knowledge_graph"))
+    env.loadObjectiveTree("Orchestrator", load_mock("fracoes", "objective_tree"))
+    env.selectFirstObjective("Orchestrator")
+    return env
+
+
 def percept_value(environment: CognitiveEnvironment, name: str):
     return environment._percept(name).values
 
