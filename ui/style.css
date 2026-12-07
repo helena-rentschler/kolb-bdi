@@ -1,0 +1,95 @@
+/* Tutor: fundo claro, cartões brancos, cantos arredondados, uma cor por Fase de Kolb. */
+
+body {
+  background: #FBFAF7;
+  font-family: 'Nunito', 'Segoe UI', system-ui, sans-serif;
+  color: #2F2E2A;
+}
+
+.nicegui-content { padding: 0; }
+
+.tutor-root {
+  height: 100vh;
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 16px 24px 20px;
+  gap: 14px;
+  flex-wrap: nowrap;
+}
+
+.card {
+  background: #FFFFFF;
+  border: 1px solid #E7E5DE;
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+
+.card-title { font-weight: 700; font-size: 15px; color: #5F5D56; }
+.muted { color: #8A877E; }
+
+/* Topo: trilha e Sair */
+
+.top { width: 100%; align-items: flex-start; flex-wrap: nowrap; gap: 12px; }
+.trail { flex: 1; min-width: 0; gap: 6px; }
+.trail-parent { font-size: 13px; color: #8A877E; }
+.trail-row { align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+.trail-arrow { color: #B9B5AA; font-size: 18px; padding-top: 6px; }
+.trail-slot { gap: 4px; align-items: flex-start; }
+.exit-button { color: #8A877E !important; font-size: 13px; }
+
+.pill {
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 14px;
+  line-height: 1.25;
+  border: 1.5px solid transparent;
+  max-width: 260px;
+  cursor: default;
+}
+.pill.current { font-size: 16px; font-weight: 700; padding: 9px 18px; border-width: 2.5px; border-color: currentColor; }
+.pill.status-open:not(.current) { opacity: 0.7; }
+.pill.status-skipped { opacity: 0.45; }
+.pill.status-fulfilled { border-color: currentColor; }
+.pill.branch { font-size: 13px; padding: 4px 12px; margin-left: 14px; }
+.pill.branch.current { font-size: 14px; padding: 6px 14px; }
+
+.phase-EC { background: #FAECE7; color: #712B13; }
+.phase-OR { background: #E1F5EE; color: #085041; }
+.phase-CA { background: #EEEDFE; color: #3C3489; }
+.phase-EA { background: #FBEAF0; color: #72243E; }
+
+/* Corpo: chat à esquerda, grafo e simulação à direita */
+
+.body { flex: 1; min-height: 0; width: 100%; gap: 16px; flex-wrap: nowrap; }
+.chat { flex: 1.25; min-width: 0; height: 100%; gap: 10px; flex-wrap: nowrap; }
+.side { flex: 1; min-width: 0; height: 100%; gap: 16px; flex-wrap: nowrap; }
+.graph-card { flex: 2; min-height: 0; width: 100%; gap: 4px; flex-wrap: nowrap; }
+.graph-chart { flex: 1; width: 100%; min-height: 0; height: 100%; }
+.sim-card { flex: 1; min-height: 0; width: 100%; }
+.placeholder { margin: auto; text-align: center; color: #8A877E; font-size: 15px; }
+
+.chat-scroll { flex: 1; min-height: 0; width: 100%; }
+.chat-scroll .q-scrollarea__content { width: 100%; }
+.chat-list { width: 100%; padding: 4px 6px; gap: 2px; }
+
+.msg .q-message-text-content { font-size: 16px; line-height: 1.45; white-space: pre-wrap; }
+.msg .q-message-text { border-radius: 16px; }
+.msg.tutor .q-message-text { color: #B5E8F0; }
+.msg.student .q-message-text { color: #ECEBE6; }
+.msg .q-message-text-content { color: #22313A; }
+.msg .q-message-name { font-size: 12px; color: #8A877E; }
+.chat-list .msg.tutor { align-self: flex-end; }
+.chat-list .msg.student { align-self: flex-start; }
+
+.waiting-note { font-size: 14px; color: #8A5A13; background: #FFF4E0; border-radius: 12px; padding: 8px 12px; }
+
+.composer { width: 100%; align-items: flex-end; gap: 8px; flex-wrap: nowrap; }
+.composer .q-field__native { font-size: 16px; }
+.send-button { border-radius: 12px; }
+
+/* Tela final */
+
+.end { margin: 12vh auto 0; align-items: center; gap: 10px; text-align: center; padding: 32px 40px; }
+.end-title { font-size: 24px; font-weight: 700; }
+.end-line { font-size: 17px; }
