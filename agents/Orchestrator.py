@@ -1,6 +1,13 @@
+from threading import Lock
+
 from maspy import *
 
-from cognitive_environment.assessment import is_off_topic, lacuna, relevance_to_objective
+from cognitive_environment.assessment import (
+    is_off_topic,
+    lacuna,
+    most_relevant_misconception,
+    relevance_to_objective,
+)
 from cognitive_environment.CognitiveEnvironment import ENV_NAME
 from cognitive_environment.constants import INSISTANCE_THRESHOLD, MAX_DEPTH, OFFTOPIC_N
 from cognitive_environment.KnowledgeGraph import Relation
@@ -29,6 +36,7 @@ class Orchestrator(Agent):
     ) -> None:
         super().__init__(agent_name)
         self.llm = llm
+        self._clarification_lock = Lock()
         self.add(Belief("subject", subject, adds_event=False))
 
     # Início da sessão
@@ -58,6 +66,88 @@ class Orchestrator(Agent):
         # Ainda não há Objetivo atual para pular.
         self.clearFinishRequest()
 
+    # Equívoco relevante para o Objetivo atual: o Orchestrator olha primeiro para o aluno
+
+    def clarifiable_misconception(self, message_id, objective, misconceptions):
+        if objective.depth >= MAX_DEPTH or len(objective.children) >= 4:
+            return None
+        candidates = [
+            m
+            for m in misconceptions
+            if m.active
+            and m.messages[-1].id == message_id
+            and not self.is_being_clarified(m, objective)
+        ]
+        return most_relevant_misconception(candidates, objective.targets)
+
+    def turn_goes_to_clarification(self, message_id, objective, misconceptions) -> bool:
+        """O turno com equívoco relevante vira esclarecimento e não é julgado."""
+        if self.get(Belief("clarified_turn", message_id), ck_src=False) is not None:
+            return True
+        return self.clarifiable_misconception(message_id, objective, misconceptions) is not None
+
+    @staticmethod
+    def is_being_clarified(misconception, objective) -> bool:
+        return objective.misconception is misconception or any(
+            child.is_open and child.misconception is misconception for child in objective.children
+        )
+
+    @pl(
+        gain,
+        Belief("misconception_to_review", Any, ENV_NAME),
+        [Belief("current_goal", Any, ENV_NAME), Belief("misconceptions", Any, ENV_NAME)],
+    )
+    def review_misconception(self, src, message_id, objective, misconceptions) -> None:
+        self.clearMisconceptionToReview()
+        misconception = self.clarifiable_misconception(message_id, objective, misconceptions)
+        if misconception is not None:
+            self.add(Goal("clarify_misconception", misconception))
+
+    @pl(
+        gain,
+        Belief("misconception_to_review", Any, ENV_NAME),
+        ~Belief("current_goal", Any, ENV_NAME),
+    )
+    def ignore_misconception_without_objective(self, src, message_id) -> None:
+        self.clearMisconceptionToReview()
+
+    @pl(gain, Goal("clarify_misconception", Any), Belief("current_goal", Any, ENV_NAME))
+    def clarify_misconception(self, src, misconception, objective) -> None:
+        with self._clarification_lock:
+            if self.is_being_clarified(misconception, objective):
+                return
+            self.add(Belief("clarified_turn", misconception.messages[-1].id, adds_event=False))
+            self.clearEvidenceToJudge()
+            try:
+                clarification = self.createObjective(
+                    f"Esclarecer: {misconception.description}",
+                    objective.kolb_phase,
+                    parent=objective,
+                    target_concepts=misconception.target_concepts,
+                    target_relations=misconception.target_relations,
+                    kind="clarification",
+                    misconception=misconception,
+                )
+            except ValueError as error:
+                raise ActionFailed(str(error)) from error
+            self.setCurrentObjective(clarification)
+        self.add(Goal("request_clarification"), instant=False)
+
+    @pl(failure, Goal("clarify_misconception", Any))
+    def clarification_not_created(self, src, misconception) -> None:
+        self.print(f"Subobjetivo de esclarecimento não criado: {misconception.description}.")
+
+    @pl(
+        gain,
+        Goal("request_clarification"),
+        [Belief("current_goal", Any, ENV_NAME), Belief("messages", Any, ENV_NAME)],
+    )
+    def request_clarification(self, src, current, messages) -> None:
+        request = build_compose_request(
+            "clarify", current, messages, focus=current.misconception.description
+        )
+        self.send(f"Facilitator_{request.phase}", achieve, Goal("compose", (request.phase, request)))
+
     # Resposta do aluno: a Evidência criada pelo Tracker é julgada contra o Objetivo atual (L4)
 
     @pl(
@@ -65,10 +155,13 @@ class Orchestrator(Agent):
         Belief("evidence_to_judge", Any, ENV_NAME),
         [
             Belief("current_goal", Any, ENV_NAME),
+            Belief("misconceptions", Any, ENV_NAME),
             ~Belief("current_goal_kind", "reinforcement", ENV_NAME),
         ],
     )
-    def judge_answer(self, src, message_id, objective) -> None:
+    def judge_answer(self, src, message_id, objective, misconceptions) -> None:
+        if self.turn_goes_to_clarification(message_id, objective, misconceptions):
+            return
         self.add(Goal("judge_fulfilment", message_id))
 
     # Com Subobjetivos de reforço abertos, a resposta vai para L5 em vez de L4
@@ -78,10 +171,13 @@ class Orchestrator(Agent):
         Belief("evidence_to_judge", Any, ENV_NAME),
         [
             Belief("current_goal", Any, ENV_NAME),
+            Belief("misconceptions", Any, ENV_NAME),
             Belief("current_goal_kind", "reinforcement", ENV_NAME),
         ],
     )
-    def judge_reinforced_answer(self, src, message_id, objective) -> None:
+    def judge_reinforced_answer(self, src, message_id, objective, misconceptions) -> None:
+        if self.turn_goes_to_clarification(message_id, objective, misconceptions):
+            return
         self.add(Goal("judge_reinforcements", message_id))
 
     @pl(
@@ -292,6 +388,15 @@ class Orchestrator(Agent):
         self.print("Não foi possível voltar ao objetivo pai depois dos reforços.")
 
     # Select next Kolb Phase
+
+    @pl(
+        gain,
+        Goal("select_next_kolb_phase", Any),
+        Belief("current_goal_kind", "clarification", ENV_NAME),
+    )
+    def return_to_parent_objective(self, src, kind) -> None:
+        self.returnToParentObjective()
+        self.add(Goal("request_speech", kind), instant=False)
 
     @pl(gain, Goal("select_next_kolb_phase", Any))
     def select_next_kolb_phase(self, src, kind) -> None:

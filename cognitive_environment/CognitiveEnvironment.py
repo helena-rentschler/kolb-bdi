@@ -85,6 +85,7 @@ class CognitiveEnvironment(Environment):
         misconceptions.append(misconception)
         self.change(percept, values=(misconceptions,))
         self._register_misconception_in_graph(misconception)
+        self._create_or_change("misconception_to_review", misconception.messages[-1].id)
         return misconception
 
     def reinforceMisconception(
@@ -102,7 +103,14 @@ class CognitiveEnvironment(Environment):
         misconception.active = True
         self.change(percept, values=(misconceptions,))
         self._register_misconception_in_graph(misconception)
+        self._create_or_change("misconception_to_review", misconception.messages[-1].id)
         return misconception
+
+    def clearMisconceptionToReview(self, agt) -> None:
+        """O Orchestrator já olhou os equívocos da mensagem."""
+        percept = self.get(Percept("misconception_to_review"), ck_values=False)
+        if percept is not None:
+            self.delete(percept)
 
     def _register_misconception_in_graph(self, misconception: Misconception) -> None:
         """Equívoco detectado: o domínio dos alvos desce (β) e a confiança sobe (γ)."""
@@ -149,6 +157,12 @@ class CognitiveEnvironment(Environment):
         if evidence.type is MessageType.ANSWER:
             self._create_or_change("evidence_to_judge", evidence.message.id)
         return evidence
+
+    def clearEvidenceToJudge(self, agt) -> None:
+        """A resposta não será julgada: o turno foi para um Subobjetivo de esclarecimento."""
+        pending = self.get(Percept("evidence_to_judge"), ck_values=False)
+        if pending is not None:
+            self.delete(pending)
 
     def recordFulfilment(self, agt, message_id: int, fulfilled: bool) -> Evidence:
         """O julgamento (L4) da Evidência de uma resposta: cumpre ou não o Objetivo atual."""
