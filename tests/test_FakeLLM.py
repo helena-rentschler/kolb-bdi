@@ -46,7 +46,7 @@ def test_a_plan_receives_a_validated_object_for_its_call_point(prompts_dir):
 
 
 def test_the_eight_call_points_of_the_architecture_exist():
-    assert [point.value for point in CallPoint] == [f"L{n}" for n in range(1, 9)]
+    assert [point.value for point in CallPoint] == [*(f"L{n}" for n in range(1, 9)), "SIM"]
 
 
 def test_a_list_of_responses_is_consumed_in_order(prompts_dir):

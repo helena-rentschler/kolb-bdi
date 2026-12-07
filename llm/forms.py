@@ -176,6 +176,10 @@ class FacilitatorChoiceOutput(Form):
     phase: KolbPhase
 
 
+class StudentMessageOutput(Form):
+    text: Annotated[str, Field(min_length=1)]
+
+
 class FacilitatorOutput(Form):
     text: Annotated[str, Field(min_length=1)]
     kind: ComposeKind
