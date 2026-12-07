@@ -66,17 +66,6 @@ def lacuna(targets: Iterable[Target]) -> tuple[Target, ...]:
     return tuple(t for t in confident if abs(t.mastery - lowest) < 1e-9)
 
 
-def most_relevant_misconception(candidates, objective_targets: Iterable[Target]):
-    """O equívoco mais relevante para o Objetivo atual, ou None se nenhum passa do limiar."""
-    objective_targets = tuple(objective_targets)
-    scored = [
-        (relevance_to_objective((*m.target_concepts, *m.target_relations), objective_targets), m)
-        for m in candidates
-    ]
-    relevant = [(score, m) for score, m in scored if not is_off_topic(score)]
-    return max(relevant, key=lambda pair: pair[0])[1] if relevant else None
-
-
 def behavior_load(
     *,
     insistance: int,
@@ -108,3 +97,14 @@ def behavior_load(
 def cognitive_load(text_load: float, behavior: float) -> float:
     """Carga final: α × texto + (1 − α) × comportamento."""
     return LOAD_ALPHA * text_load + (1 - LOAD_ALPHA) * behavior
+
+
+def most_relevant_misconception(candidates, objective_targets: Iterable[Target]):
+    """O equívoco mais relevante para o Objetivo atual, ou None se nenhum passa do limiar."""
+    objective_targets = tuple(objective_targets)
+    scored = [
+        (relevance_to_objective((*m.target_concepts, *m.target_relations), objective_targets), m)
+        for m in candidates
+    ]
+    relevant = [(score, m) for score, m in scored if not is_off_topic(score)]
+    return max(relevant, key=lambda pair: pair[0])[1] if relevant else None

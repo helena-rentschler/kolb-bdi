@@ -2,15 +2,24 @@ from threading import Lock
 
 from maspy import *
 
-from cognitive_environment.assessment import is_off_topic, lacuna, relevance_to_objective
+from cognitive_environment.assessment import (
+    is_off_topic,
+    lacuna,
+    most_relevant_misconception,
+    relevance_to_objective,
+)
 from cognitive_environment.CognitiveEnvironment import ENV_NAME
-from cognitive_environment.assessment import most_relevant_misconception
 from cognitive_environment.constants import INSISTANCE_THRESHOLD, MAX_DEPTH, OFFTOPIC_N
 from cognitive_environment.KnowledgeGraph import Relation
 from cognitive_environment.mock_data import load_mock
 from llm.LLMClient import CallPoint, LLMClient, LLMError
 from llm.compose import build_compose_request
-from llm.forms import FacilitatorChoiceOutput, LacunaPhasesOutput, fulfilment_form, reinforcement_fulfilment_form
+from llm.forms import (
+    FacilitatorChoiceOutput,
+    LacunaPhasesOutput,
+    fulfilment_form,
+    reinforcement_fulfilment_form,
+)
 
 FULFILMENT_PROMPT = "fulfilment"
 FULFILMENT_PROMPT_VERSION = 1
@@ -74,7 +83,16 @@ class Orchestrator(Agent):
             and all(child.kind != "load_relief" for child in objective.children)
         )
 
-    # A ordem importa: o MASPY executa o primeiro plano aplicável, e este vem antes de judge_answer.
+    def relief_takes_turn(self, objective) -> bool:
+        """Alívio de carga vem antes do esclarecimento: o aluno sobrecarregado não recebe os dois."""
+        return (
+            self.get(Belief("cognitive_overload", True, ENV_NAME), ck_src=False) is not None
+            and objective.kind != "load_relief"
+            and self.can_relieve(objective)
+        )
+
+    # A ordem importa: o MASPY executa o primeiro plano aplicável, e este vem antes de answer_to_judge
+    # (e relieve_overload_on_message, antes de message_to_route).
     @pl(
         gain,
         Belief("evidence_to_judge", Any, ENV_NAME),
@@ -85,10 +103,22 @@ class Orchestrator(Agent):
         ],
     )
     def relieve_overload(self, src, message_id, objective) -> None:
-        self.add(Goal("relieve_load", message_id))
+        self.add(Goal("relieve_load", (message_id, "Answer")))
 
-    @pl(gain, Goal("relieve_load", Any), Belief("current_goal", Any, ENV_NAME))
-    def relieve_load(self, src, message_id, objective) -> None:
+    @pl(
+        gain,
+        Belief("message_to_route", Any, ENV_NAME),
+        [
+            Belief("current_goal", Any, ENV_NAME),
+            Belief("cognitive_overload", True, ENV_NAME),
+            ~Belief("current_goal_kind", "load_relief", ENV_NAME),
+        ],
+    )
+    def relieve_overload_on_message(self, src, message_id, objective) -> None:
+        self.add(Goal("relieve_load", (message_id, "free")))
+
+    @pl(gain, Goal("relieve_load", (Any, Any)), Belief("current_goal", Any, ENV_NAME))
+    def relieve_load(self, src, turn, objective) -> None:
         if not self.can_relieve(objective):
             raise ActionFailed("no_room_for_load_relief")
         try:
@@ -103,12 +133,19 @@ class Orchestrator(Agent):
         except ValueError as error:
             raise ActionFailed(str(error)) from error
         self.clearEvidenceToJudge()
+        self.clearMessageToRoute()
         self.setCurrentObjective(relief)
         self.add(Goal("request_speech", "relieve_load"), instant=False)
 
-    @pl(failure, Goal("relieve_load", Any))
-    def relief_not_created(self, src, message_id) -> None:
-        self.add(Goal("judge_fulfilment", message_id))
+    # Sem espaço para o alívio, o turno segue o fluxo da sua mensagem.
+
+    @pl(failure, Goal("relieve_load", (Any, "Answer")))
+    def answer_without_relief(self, src, turn) -> None:
+        self.add(Goal("judge_answer", turn[0]))
+
+    @pl(failure, Goal("relieve_load", (Any, "free")))
+    def message_without_relief(self, src, turn) -> None:
+        self.add(Goal("route_message", turn[0]))
 
     # Equívoco relevante para o Objetivo atual: o Orchestrator olha primeiro para o aluno
 
@@ -124,6 +161,12 @@ class Orchestrator(Agent):
         ]
         return most_relevant_misconception(candidates, objective.targets)
 
+    def turn_goes_to_clarification(self, message_id, objective, misconceptions) -> bool:
+        """O turno com equívoco relevante vira esclarecimento e não é julgado."""
+        if self.get(Belief("clarified_turn", message_id), ck_src=False) is not None:
+            return True
+        return self.clarifiable_misconception(message_id, objective, misconceptions) is not None
+
     @staticmethod
     def is_being_clarified(misconception, objective) -> bool:
         return objective.misconception is misconception or any(
@@ -137,6 +180,8 @@ class Orchestrator(Agent):
     )
     def review_misconception(self, src, message_id, objective, misconceptions) -> None:
         self.clearMisconceptionToReview()
+        if self.relief_takes_turn(objective):
+            return
         misconception = self.clarifiable_misconception(message_id, objective, misconceptions)
         if misconception is not None:
             self.add(Goal("clarify_misconception", misconception))
@@ -188,9 +233,14 @@ class Orchestrator(Agent):
 
     # Resposta do aluno: a Evidência criada pelo Tracker é julgada contra o Objetivo atual (L4)
 
+    # A ordem importa: relieve_overload vem antes e, sem espaço para o alívio, devolve o turno a judge_answer.
+    @pl(gain, Belief("evidence_to_judge", Any, ENV_NAME), Belief("current_goal", Any, ENV_NAME))
+    def answer_to_judge(self, src, message_id, objective) -> None:
+        self.add(Goal("judge_answer", message_id))
+
     @pl(
         gain,
-        Belief("evidence_to_judge", Any, ENV_NAME),
+        Goal("judge_answer", Any),
         [
             Belief("current_goal", Any, ENV_NAME),
             Belief("misconceptions", Any, ENV_NAME),
@@ -198,9 +248,7 @@ class Orchestrator(Agent):
         ],
     )
     def judge_answer(self, src, message_id, objective, misconceptions) -> None:
-        if self.get(Belief("clarified_turn", message_id), ck_src=False) is not None:
-            return
-        if self.clarifiable_misconception(message_id, objective, misconceptions) is not None:
+        if self.turn_goes_to_clarification(message_id, objective, misconceptions):
             return
         self.add(Goal("judge_fulfilment", message_id))
 
@@ -208,7 +256,7 @@ class Orchestrator(Agent):
 
     @pl(
         gain,
-        Belief("evidence_to_judge", Any, ENV_NAME),
+        Goal("judge_answer", Any),
         [
             Belief("current_goal", Any, ENV_NAME),
             Belief("misconceptions", Any, ENV_NAME),
@@ -216,9 +264,7 @@ class Orchestrator(Agent):
         ],
     )
     def judge_reinforced_answer(self, src, message_id, objective, misconceptions) -> None:
-        if self.get(Belief("clarified_turn", message_id), ck_src=False) is not None:
-            return
-        if self.clarifiable_misconception(message_id, objective, misconceptions) is not None:
+        if self.turn_goes_to_clarification(message_id, objective, misconceptions):
             return
         self.add(Goal("judge_reinforcements", message_id))
 
@@ -434,18 +480,20 @@ class Orchestrator(Agent):
     @pl(
         gain,
         Goal("select_next_kolb_phase", Any),
-        Belief("current_goal_kind", "load_relief", ENV_NAME),
+        Belief("current_goal_kind", "clarification", ENV_NAME),
     )
-    def return_from_load_relief(self, src, kind) -> None:
-        self.returnToParentObjective()
-        self.add(Goal("request_speech", kind), instant=False)
+    def return_from_clarification(self, src, kind) -> None:
+        self.return_to_parent(kind)
 
     @pl(
         gain,
         Goal("select_next_kolb_phase", Any),
-        Belief("current_goal_kind", "clarification", ENV_NAME),
+        Belief("current_goal_kind", "load_relief", ENV_NAME),
     )
-    def return_to_parent_objective(self, src, kind) -> None:
+    def return_from_load_relief(self, src, kind) -> None:
+        self.return_to_parent(kind)
+
+    def return_to_parent(self, kind) -> None:
         self.returnToParentObjective()
         self.add(Goal("request_speech", kind), instant=False)
 
@@ -470,32 +518,27 @@ class Orchestrator(Agent):
         request = build_compose_request(kind, current, messages)
         self.send(f"Facilitator_{request.phase}", achieve, Goal("compose", (request.phase, request)))
 
-    # Mensagem que não é resposta (L7): pergunta ou pedido, sem ligação com o Objetivo atual
+    # Mensagem que não é resposta (L7): pergunta ou pedido, sem ligação com o Objetivo atual.
+    # O ambiente anuncia cada evidência por um só caminho: Answer em evidence_to_judge, o resto em message_to_route.
 
-    @pl(gain, Belief("evidences", Any, ENV_NAME))
-    def route_new_evidence(self, src, evidences) -> None:
-        # A lista também muda quando uma evidência é julgada; cada mensagem é encaminhada uma vez.
-        if not evidences:
-            return
-        message_id, message_type = evidences[-1].message.id, evidences[-1].type.value
-        if self.has(Belief("message_routed", message_id)):
-            return
-        self.add(Belief("message_routed", message_id, adds_event=False))
-        self.add(Goal("handle_message", (message_id, message_type)))
+    @pl(gain, Belief("message_to_route", Any, ENV_NAME))
+    def message_to_route(self, src, message_id) -> None:
+        self.add(Goal("route_message", message_id))
 
-    @pl(gain, Goal("handle_message", (Any, "Question")))
-    def handle_question(self, src, message) -> None:
-        message_id, _ = message
+    @pl(
+        gain,
+        Goal("route_message", Any),
+        [Belief("current_goal", Any, ENV_NAME), Belief("misconceptions", Any, ENV_NAME)],
+    )
+    def route_message(self, src, message_id, objective, misconceptions) -> None:
+        self.clearMessageToRoute()
+        if self.turn_goes_to_clarification(message_id, objective, misconceptions):
+            return
         self.add(Goal("choose_free_facilitator", message_id))
 
-    @pl(gain, Goal("handle_message", (Any, "Request_example")))
-    def handle_example_request(self, src, message) -> None:
-        message_id, _ = message
-        self.add(Goal("choose_free_facilitator", message_id))
-
-    @pl(gain, Goal("handle_message", (Any, "Request_help")))
-    def handle_help_request(self, src, message) -> None:
-        message_id, _ = message
+    @pl(gain, Goal("route_message", Any), ~Belief("current_goal", Any, ENV_NAME))
+    def route_message_without_objective(self, src, message_id) -> None:
+        self.clearMessageToRoute()
         self.add(Goal("choose_free_facilitator", message_id))
 
     @pl(

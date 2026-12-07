@@ -230,6 +230,8 @@ O ambiente já oferece o que esse fluxo precisa: a intenção de aprendizagem, o
 | Facilitator (L8) | cerca de 30 pedidos `compose`, cobrindo todos os `kind` | vazamento de resposta, aderência a `kind` e fase, pertinência |
 | Ponta a ponta | um aluno simulado por LLM, com um equívoco plantado | turnos até o equívoco ser resolvido e até um objetivo ser cumprido |
 
+O aluno simulado (`evaluation/`) recebe o assunto, o equívoco plantado e um estilo (confiante e errado, inseguro ou fora do assunto). A primeira fala é a intenção de aprendizagem; as seguintes vêm do LLM, num ponto de chamada próprio (`SIM`), fora dos oito do tutor. A sessão roda contra os agentes até um limite de turnos e mede os turnos até um equívoco do aluno deixar de estar ativo e até um objetivo da árvore inicial ser cumprido. `python -m evaluation.run --misconception "..."` usa o modelo do Ollama e grava, em `logs/runs/`, o log da execução e o relatório (`report.md` e `report.json`), montado a partir desse log.
+
 Toda chamada ao LLM é registrada em JSONL: id da mensagem, ponto de chamada, versão do prompt, modelo, entrada, saída, latência e número de tentativas.
 
 ## O que já se aprendeu com o modelo

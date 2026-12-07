@@ -15,7 +15,7 @@ Form = TypeVar("Form", bound=BaseModel)
 
 
 class CallPoint(str, Enum):
-    """Os oito pontos de chamada de `docs/arquitetura_camada_ia.md`."""
+    """Os oito pontos de chamada de `docs/arquitetura_camada_ia.md` e o do aluno simulado (SIM)."""
 
     L1 = "L1"
     L2 = "L2"
@@ -27,6 +27,8 @@ class CallPoint(str, Enum):
     L8 = "L8"
     L8J = "L8J"
     """O juiz curto das salvaguardas da fala (L8): confere se ela entrega a resposta."""
+    SIM = "SIM"
+    """Fala do aluno simulado: só existe na avaliação ponta a ponta, fora do tutor."""
 
 
 class LLMError(Exception):

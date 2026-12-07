@@ -158,7 +158,15 @@ class CognitiveEnvironment(Environment):
         self.change(graph_percept, values=(graph,))
         if evidence.type is MessageType.ANSWER:
             self._create_or_change("evidence_to_judge", evidence.message.id)
+        else:
+            self._create_or_change("message_to_route", evidence.message.id)
         return evidence
+
+    def clearMessageToRoute(self, agt) -> None:
+        """O Orchestrator já encaminhou a mensagem que não é resposta."""
+        pending = self.get(Percept("message_to_route"), ck_values=False)
+        if pending is not None:
+            self.delete(pending)
 
     def clearEvidenceToJudge(self, agt) -> None:
         """A resposta não será julgada: o turno foi para um Subobjetivo."""

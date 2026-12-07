@@ -183,6 +183,10 @@ class ExampleClaim(Form):
     input: dict[str, str]
 
 
+class StudentMessageOutput(Form):
+    text: Annotated[str, Field(min_length=1)]
+
+
 class FacilitatorOutput(Form):
     text: Annotated[str, Field(min_length=1)]
     kind: ComposeKind

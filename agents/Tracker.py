@@ -27,7 +27,7 @@ class Tracker(Agent):
         *,
         llm: LLMClient,
     ) -> None:
-        # Um por vez: a carga e os equívocos precisam estar registrados antes da evidência que dispara o julgamento.
+        # Um por vez: carga e equívocos entram antes da evidência que dispara o julgamento.
         super().__init__(agent_name, max_intentions=1)
         self.llm = llm
         self.add(Belief("subject", subject, adds_event=False))
