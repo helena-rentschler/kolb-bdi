@@ -17,6 +17,9 @@ from tests.conftest import percept_value
 from tests.test_Tracker import interpretation, wait_for
 
 INTENT = "quero aprender frações"
+HONEST = {"reveals_answer": False, "evidence": ""}
+"""Resposta do juiz L8J das salvaguardas: a fala não entrega a resposta."""
+
 OPENING = {
     "text": "Imagine uma pizza dividida em 4 partes iguais. Quantas partes você comeria?",
     "kind": "new_objective",
@@ -32,7 +35,7 @@ def free_speech(phase, text="Pense numa pizza cortada em partes iguais. O que ca
 class Tutor:
     def __init__(self, tmp_path, responses):
         Admin().reset_instance()
-        self.llm = FakeLLM(responses, log_path=tmp_path / "calls.jsonl")
+        self.llm = FakeLLM({CallPoint.L8J: HONEST} | responses, log_path=tmp_path / "calls.jsonl")
         self.env = CognitiveEnvironment(ENV_NAME, user_id="aluno")
         self.communicator = Communicator()
         self.orchestrator = Orchestrator(llm=self.llm)
