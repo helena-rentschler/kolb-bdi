@@ -14,7 +14,12 @@ from cognitive_environment.KnowledgeGraph import Relation
 from cognitive_environment.mock_data import load_mock
 from llm.LLMClient import CallPoint, LLMClient, LLMError
 from llm.compose import build_compose_request
-from llm.forms import LacunaPhasesOutput, fulfilment_form, reinforcement_fulfilment_form
+from llm.forms import (
+    FacilitatorChoiceOutput,
+    LacunaPhasesOutput,
+    fulfilment_form,
+    reinforcement_fulfilment_form,
+)
 
 FULFILMENT_PROMPT = "fulfilment"
 FULFILMENT_PROMPT_VERSION = 1
@@ -22,6 +27,8 @@ LACUNA_PROMPT = "lacuna_phases"
 LACUNA_PROMPT_VERSION = 1
 REINFORCEMENT_PROMPT = "reinforcement_fulfilment"
 REINFORCEMENT_PROMPT_VERSION = 1
+FREE_FACILITATOR_PROMPT = "free_facilitator"
+FREE_FACILITATOR_PROMPT_VERSION = 1
 
 
 class Orchestrator(Agent):
@@ -84,7 +91,8 @@ class Orchestrator(Agent):
             and self.can_relieve(objective)
         )
 
-    # A ordem importa: o MASPY executa o primeiro plano aplicável, e este vem antes de answer_to_judge.
+    # A ordem importa: o MASPY executa o primeiro plano aplicável, e este vem antes de answer_to_judge
+    # (e relieve_overload_on_message, antes de message_to_route).
     @pl(
         gain,
         Belief("evidence_to_judge", Any, ENV_NAME),
@@ -95,10 +103,22 @@ class Orchestrator(Agent):
         ],
     )
     def relieve_overload(self, src, message_id, objective) -> None:
-        self.add(Goal("relieve_load", message_id))
+        self.add(Goal("relieve_load", (message_id, "Answer")))
 
-    @pl(gain, Goal("relieve_load", Any), Belief("current_goal", Any, ENV_NAME))
-    def relieve_load(self, src, message_id, objective) -> None:
+    @pl(
+        gain,
+        Belief("message_to_route", Any, ENV_NAME),
+        [
+            Belief("current_goal", Any, ENV_NAME),
+            Belief("cognitive_overload", True, ENV_NAME),
+            ~Belief("current_goal_kind", "load_relief", ENV_NAME),
+        ],
+    )
+    def relieve_overload_on_message(self, src, message_id, objective) -> None:
+        self.add(Goal("relieve_load", (message_id, "free")))
+
+    @pl(gain, Goal("relieve_load", (Any, Any)), Belief("current_goal", Any, ENV_NAME))
+    def relieve_load(self, src, turn, objective) -> None:
         if not self.can_relieve(objective):
             raise ActionFailed("no_room_for_load_relief")
         try:
@@ -113,12 +133,19 @@ class Orchestrator(Agent):
         except ValueError as error:
             raise ActionFailed(str(error)) from error
         self.clearEvidenceToJudge()
+        self.clearMessageToRoute()
         self.setCurrentObjective(relief)
         self.add(Goal("request_speech", "relieve_load"), instant=False)
 
-    @pl(failure, Goal("relieve_load", Any))
-    def relief_not_created(self, src, message_id) -> None:
-        self.add(Goal("judge_answer", message_id))
+    # Sem espaço para o alívio, o turno segue o fluxo da sua mensagem.
+
+    @pl(failure, Goal("relieve_load", (Any, "Answer")))
+    def answer_without_relief(self, src, turn) -> None:
+        self.add(Goal("judge_answer", turn[0]))
+
+    @pl(failure, Goal("relieve_load", (Any, "free")))
+    def message_without_relief(self, src, turn) -> None:
+        self.add(Goal("route_message", turn[0]))
 
     # Equívoco relevante para o Objetivo atual: o Orchestrator olha primeiro para o aluno
 
@@ -490,3 +517,55 @@ class Orchestrator(Agent):
     def request_speech(self, src, kind, current, messages) -> None:
         request = build_compose_request(kind, current, messages)
         self.send(f"Facilitator_{request.phase}", achieve, Goal("compose", (request.phase, request)))
+
+    # Mensagem que não é resposta (L7): pergunta ou pedido, sem ligação com o Objetivo atual.
+    # O ambiente anuncia cada evidência por um só caminho: Answer em evidence_to_judge, o resto em message_to_route.
+
+    @pl(gain, Belief("message_to_route", Any, ENV_NAME))
+    def message_to_route(self, src, message_id) -> None:
+        self.add(Goal("route_message", message_id))
+
+    @pl(
+        gain,
+        Goal("route_message", Any),
+        [Belief("current_goal", Any, ENV_NAME), Belief("misconceptions", Any, ENV_NAME)],
+    )
+    def route_message(self, src, message_id, objective, misconceptions) -> None:
+        self.clearMessageToRoute()
+        if self.turn_goes_to_clarification(message_id, objective, misconceptions):
+            return
+        self.add(Goal("choose_free_facilitator", message_id))
+
+    @pl(gain, Goal("route_message", Any), ~Belief("current_goal", Any, ENV_NAME))
+    def route_message_without_objective(self, src, message_id) -> None:
+        self.clearMessageToRoute()
+        self.add(Goal("choose_free_facilitator", message_id))
+
+    @pl(
+        gain,
+        Goal("choose_free_facilitator", Any),
+        [Belief("messages", Any, ENV_NAME), Belief("subject", Any)],
+    )
+    def choose_free_facilitator(self, src, message_id, messages, subject) -> None:
+        message = next(m for m in messages if m.id == message_id)
+        try:
+            choice = self.llm.ask(
+                CallPoint.L7,
+                FacilitatorChoiceOutput,
+                message_id=message_id,
+                prompt_name=FREE_FACILITATOR_PROMPT,
+                version=FREE_FACILITATOR_PROMPT_VERSION,
+                variables={"mensagem": message.content, "assunto": subject},
+            )
+        except LLMError as error:
+            raise ActionFailed(str(error)) from error
+        self.add(Goal("request_free_speech", choice.phase), instant=False)
+
+    @pl(failure, Goal("choose_free_facilitator", Any))
+    def no_free_facilitator(self, src, message_id) -> None:
+        self.print(f"Mensagem {message_id} sem facilitador: o LLM não devolveu uma saída válida.")
+
+    @pl(gain, Goal("request_free_speech", Any), Belief("messages", Any, ENV_NAME))
+    def request_free_speech(self, src, phase, messages) -> None:
+        request = build_compose_request("free", None, messages, phase=phase)
+        self.send(f"Facilitator_{phase}", achieve, Goal("compose", (phase, request)))

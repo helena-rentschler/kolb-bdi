@@ -50,26 +50,30 @@ def _lines(items: Iterable[str]) -> str:
 
 def build_compose_request(
     kind: ComposeKind,
-    objective: Objective,
+    objective: Objective | None,
     messages: Iterable[Message],
     *,
     focus: str | None = None,
+    phase: KolbPhase | None = None,
 ) -> ComposeRequest:
+    """Sem `objective` (kind `free`), a fase vem de `phase` e o pedido não leva objetivo."""
     messages = tuple(messages)
     student = [message.id for message in messages if message.role == "User"]
     return ComposeRequest(
         kind=kind,
-        phase=objective.kolb_phase,
+        phase=phase or objective.kolb_phase,
         turn_id=student[-1] if student else 0,
         objective_id=getattr(objective, "id", None),
-        objective=objective.description,
-        concepts=tuple((concept.id, concept.label) for concept in objective.target_concepts),
+        objective=objective.description if objective else "nenhum",
+        concepts=tuple((concept.id, concept.label) for concept in objective.target_concepts)
+        if objective
+        else (),
         relations=tuple(
             (
                 relation.id,
                 f"{relation.concept_a.label} {relation.type.replace('_', ' ')} {relation.concept_b.label}",
             )
-            for relation in objective.target_relations
+            for relation in (objective.target_relations if objective else ())
         ),
         focus=focus,
         history=tuple(
