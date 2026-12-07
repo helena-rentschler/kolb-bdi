@@ -490,11 +490,19 @@ class CognitiveEnvironment(Environment):
         self.change(percept, values=(tree,))
         return objective
 
-    def setCurrentObjective(self, agt, objective: Objective) -> Objective:
-        """Muda o Objetivo atual. A percepção current_goal só existe depois do primeiro."""
+    def _objective(self, objective: Objective | str) -> Objective:
+        """Aceita o objetivo ou o seu id."""
+        if isinstance(objective, str):
+            return self._percept("objective_tree").values.get(objective)
+        return objective
+
+    def setCurrentObjective(self, agt, objective: Objective | str) -> Objective:
+        """Muda o Objetivo atual. As percepções current_goal e current_goal_id só existem depois do primeiro."""
+        objective = self._objective(objective)
         if not objective.is_open:
             raise ValueError("O objetivo atual precisa estar aberto.")
         self._create_or_change("current_goal", objective)
+        self._create_or_change("current_goal_id", objective.id)
         self._set_counter("insistance_counter", 0)
         self._set_counter("offtopic_counter", 0)
         return objective
@@ -560,13 +568,13 @@ class CognitiveEnvironment(Environment):
             raise ActionFailed("no_next_kolb_phase")
         return self.setCurrentObjective(agt, tree.first_open_leaf(following))
 
-    def markObjectiveFulfilled(self, agt, objective: Objective) -> Objective:
+    def markObjectiveFulfilled(self, agt, objective: Objective | str) -> Objective:
         """Objetivo cumprido (julgado pelo LLM, L4/L5).
 
         O domínio dos alvos sobe (α) e a confiança sobe (γ). Se for um
         Subobjetivo de esclarecimento, o equívoco dele fica resolvido.
         """
-        self._close_objective(objective, "fulfilled")
+        objective = self._close_objective(objective, "fulfilled")
         graph_percept = self._percept("knowledge_graph")
         graph = graph_percept.values
         for target in objective.targets:
@@ -580,11 +588,12 @@ class CognitiveEnvironment(Environment):
             self.change(misconceptions, values=(list(misconceptions.values),))
         return objective
 
-    def markObjectiveSkipped(self, agt, objective: Objective) -> Objective:
+    def markObjectiveSkipped(self, agt, objective: Objective | str) -> Objective:
         """Objetivo pulado: o aluno pediu para encerrar sem cumprir. Não mexe no grafo."""
         return self._close_objective(objective, "skipped")
 
-    def _close_objective(self, objective: Objective, status: str) -> Objective:
+    def _close_objective(self, objective: Objective | str, status: str) -> Objective:
+        objective = self._objective(objective)
         if not objective.is_open:
             raise ValueError(f"O objetivo já está encerrado ({objective.status}).")
         objective.status = status
