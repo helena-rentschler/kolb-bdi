@@ -2,10 +2,12 @@ from maspy import *
 
 from cognitive_environment.CognitiveEnvironment import ENV_NAME
 from cognitive_environment.mock_data import load_mock
-from llm.compose import build_compose_request
-from llm.forms import FacilitatorChoiceOutput
 from llm.LLMClient import CallPoint, LLMClient, LLMError
+from llm.compose import build_compose_request
+from llm.forms import FacilitatorChoiceOutput, fulfilment_form
 
+FULFILMENT_PROMPT = "fulfilment"
+FULFILMENT_PROMPT_VERSION = 1
 FREE_FACILITATOR_PROMPT = "free_facilitator"
 FREE_FACILITATOR_PROMPT_VERSION = 1
 
@@ -40,16 +42,65 @@ class Orchestrator(Agent):
 
     # Pedido de encerrar o Objetivo atual (Objetivo pulado)
 
-    @pl(gain, Belief("finish_request", Any, ENV_NAME), Belief("current_goal", Any, ENV_NAME))
+    @pl(gain, Belief("finish_request", Any, ENV_NAME), Belief("current_goal_id", Any, ENV_NAME))
     def skip_current_objective(self, src, requested, current) -> None:
         self.markObjectiveSkipped(current)
         self.clearFinishRequest()
         self.add(Goal("select_next_kolb_phase", "skipped"))
 
-    @pl(gain, Belief("finish_request", Any, ENV_NAME), ~Belief("current_goal", Any, ENV_NAME))
+    @pl(gain, Belief("finish_request", Any, ENV_NAME), ~Belief("current_goal_id", Any, ENV_NAME))
     def ignore_finish_request(self, src, requested) -> None:
         # Ainda não há Objetivo atual para pular.
         self.clearFinishRequest()
+
+    # Resposta do aluno: a Evidência criada pelo Tracker é julgada contra o Objetivo atual (L4)
+
+    @pl(
+        gain,
+        Belief("evidence_to_judge", Any, ENV_NAME),
+        Belief("current_goal", Any, ENV_NAME),
+    )
+    def judge_answer(self, src, message_id, objective) -> None:
+        self.add(Goal("judge_fulfilment", message_id))
+
+    @pl(
+        gain,
+        Goal("judge_fulfilment", Any),
+        [Belief("current_goal", Any, ENV_NAME), Belief("messages", Any, ENV_NAME)],
+    )
+    def judge_fulfilment(self, src, message_id, objective, messages) -> None:
+        message = next(m for m in messages if m.id == message_id)
+        try:
+            judgement = self.llm.ask(
+                CallPoint.L4,
+                fulfilment_form(message.content),
+                message_id=message_id,
+                prompt_name=FULFILMENT_PROMPT,
+                version=FULFILMENT_PROMPT_VERSION,
+                variables={
+                    "objetivo": objective.description,
+                    "fase": objective.kolb_phase,
+                    "mensagem": message.content,
+                },
+            )
+        except LLMError as error:
+            raise ActionFailed(str(error)) from error
+        self.recordFulfilment(message_id, judgement.fulfilled)
+        self.add(Goal("objective_judged", judgement.fulfilled))
+
+    @pl(failure, Goal("judge_fulfilment", Any))
+    def answer_not_judged(self, src, message_id) -> None:
+        self.print(f"Mensagem {message_id} sem julgamento: o LLM não devolveu uma saída válida.")
+
+    @pl(gain, Goal("objective_judged", True), Belief("current_goal_id", Any, ENV_NAME))
+    def close_fulfilled_objective(self, src, fulfilled, current_id) -> None:
+        self.markObjectiveFulfilled(current_id)
+        self.add(Goal("select_next_kolb_phase", "new_objective"))
+
+    @pl(gain, Goal("objective_judged", False))
+    def insist_on_current_objective(self, src, fulfilled) -> None:
+        # TODO (KAN-23): decidir entre insistir, reorientar e decompor.
+        self.add(Goal("request_speech", "insist"), instant=False)
 
     # Select next Kolb Phase
 

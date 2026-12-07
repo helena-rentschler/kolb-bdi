@@ -23,7 +23,7 @@ class ComposeRequest:
     turn_id: int
     """Id da mensagem do aluno que abriu o turno (0 antes de qualquer mensagem do aluno)."""
     objective_id: str | None
-    """Id estável do objetivo. Fica vazio enquanto os objetivos não têm id (KAN-9)."""
+    """Id estável do objetivo."""
     objective: str
     concepts: tuple[tuple[str, str], ...]
     """(id, descrição) dos conceitos do objetivo."""
