@@ -1,8 +1,16 @@
-"""Relevância para o objetivo e Lacuna: números calculados pelo código, sem LLM."""
+"""Relevância para o objetivo, Lacuna e carga cognitiva: números calculados pelo código, sem LLM."""
 from collections.abc import Iterable
 
 from .KnowledgeGraph import Concept, Relation
-from .constants import CONFIDENCE_MIN, RELEVANCE_CONFIDENCE_FLOOR, RELEVANCE_LIMIAR
+from .constants import (
+    CONFIDENCE_MIN,
+    INSISTANCE_THRESHOLD,
+    LOAD_ALPHA,
+    OFFTOPIC_N,
+    RELEVANCE_CONFIDENCE_FLOOR,
+    RELEVANCE_LIMIAR,
+    SHORTENING_RATIO,
+)
 
 Target = Concept | Relation
 
@@ -67,3 +75,36 @@ def most_relevant_misconception(candidates, objective_targets: Iterable[Target])
     ]
     relevant = [(score, m) for score, m in scored if not is_off_topic(score)]
     return max(relevant, key=lambda pair: pair[0])[1] if relevant else None
+
+
+def behavior_load(
+    *,
+    insistance: int,
+    offtopic: int,
+    help_requests: int,
+    window: int,
+    length: int,
+    previous_lengths: Iterable[int],
+    misconception_reappeared: bool,
+) -> float:
+    """Carga cognitiva vista no comportamento: a média de cinco sinais entre 0 e 1.
+
+    Insistência e fora do assunto contam em relação aos limites que disparam a decomposição;
+    pedidos de ajuda, em relação à janela de mensagens; o tamanho e o equívoco que reaparece
+    valem 0 ou 1.
+    """
+    previous = list(previous_lengths)
+    shortening = bool(previous) and length <= SHORTENING_RATIO * sum(previous) / len(previous)
+    signals = (
+        min(insistance / INSISTANCE_THRESHOLD, 1.0),
+        min(offtopic / OFFTOPIC_N, 1.0),
+        min(help_requests / window, 1.0),
+        float(shortening),
+        float(misconception_reappeared),
+    )
+    return sum(signals) / len(signals)
+
+
+def cognitive_load(text_load: float, behavior: float) -> float:
+    """Carga final: α × texto + (1 − α) × comportamento."""
+    return LOAD_ALPHA * text_load + (1 - LOAD_ALPHA) * behavior
