@@ -1,3 +1,4 @@
 maspy-ml==2026.11.12
 pytest>=9
 pydantic>=2
+nicegui>=4.1
