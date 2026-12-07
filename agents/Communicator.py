@@ -7,7 +7,8 @@ class Communicator(Agent):
     """Recebe, registra, encaminha e apresenta mensagens. Não chama o LLM."""
 
     def __init__(self, agent_name: str = "Communicator") -> None:
-        super().__init__(agent_name)
+        # Uma fala por vez: duas respostas próximas não escrevem juntas no ambiente.
+        super().__init__(agent_name, max_intentions=1)
 
     @pl(gain, Belief("UI_started"))
     def initialize_system(self, src):
@@ -50,8 +51,10 @@ class Communicator(Agent):
 
     @pl(gain, Belief("returned_message", Any))
     def send_returned_message(self, src, content) -> None:
-        # TODO: encaminhar a resposta retornada para a UI/usuário.
-        pass
+        # TODO: encaminhar para a UI quando ela existir.
+        self.rm(Belief("returned_message", content))
+        self.print(content)
+        self.createMessage(content, "System")
 
     @pl(gain, Belief("objective_updated", Any))
     def update_ui(self, src, objective) -> None:
