@@ -1,6 +1,6 @@
 # Especificação dos prompts dos agentes
 
-Esta especificação define os prompts que o tutor envia ao LLM local (`qwen3:8b`, via Ollama): o que cada um recebe, o que devolve, as regras que precisa seguir e como ele é aceito. Os termos em **negrito** estão definidos em `GLOSSARY.md`. Os pontos de chamada **L1–L8** são os da seção "Onde o LLM entra" de `arquitetura_camada_ia.md`, e os contratos completos dos formulários estão na seção "Contratos" do mesmo documento.
+Esta especificação define os prompts que o tutor envia ao LLM local (`qwen3:8b`, via Ollama): o que cada um recebe, o que devolve, as regras que precisa seguir e como ele é aceito. Os termos em **negrito** estão definidos em `GLOSSARY.md`. Os pontos de chamada **L1–L8** (e o juiz L8J) são os da seção "Onde o LLM entra" de `arquitetura_camada_ia.md`, e os contratos completos dos formulários estão na seção "Contratos" do mesmo documento.
 
 ## Escopo
 
@@ -87,7 +87,9 @@ Há um prompt por Fase de Kolb. Cada um transforma o pedido `compose` do Orchest
 
 **Entrada:** o pedido `compose`, com `kind`, `phase`, objetivo atual, `focus` (equívoco ou lacuna) e histórico.
 
-**Saída:** `{"text": str, "kind": str, "phase": str, "test_case": list | null}`.
+**Saída:** `{"text": str, "kind": str, "phase": str, "test_case": list | null}`. Cada item de `test_case` é `{"property": str, "input": {campo: valor}}`, uma afirmação sobre o exemplo proposto no formato de `check_test_case`; o código confere todas antes de a fala sair.
+
+O juiz de F1 (L8J, `facilitator_judge`) recebe o objetivo, as relações e a fala, e devolve `{"reveals_answer": bool, "evidence": str}`; na dúvida, `true`. Ele só roda depois que a fala passa nas regras do código (F1 por regra, F2, F4, F5 e F6).
 
 O que a fala deve fazer em cada `kind`:
 

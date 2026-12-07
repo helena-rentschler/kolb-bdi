@@ -10,9 +10,13 @@ $conceitos
 - Relações do objetivo:
 $relacoes
 - Foco (equívoco ou lacuna): $foco
+- Correção pedida à tentativa anterior: $correcao
 
 Últimas mensagens, da mais antiga para a mais recente:
 $historico
+
+Intervenções recentes do tutor, que a nova fala não pode repetir:
+$recentes
 
 O que a fala deve fazer, conforme o tipo
 - new_objective: abrir o objetivo na linguagem da fase.
@@ -37,4 +41,4 @@ Preencha o formulário assim
 - text: a fala do tutor.
 - kind: copie o tipo de fala do pedido: $tipo.
 - phase: copie a fase do pedido: $fase.
-- test_case: null.
+- test_case: se a fala propuser um exemplo com números, uma lista de afirmações sobre ele, cada uma com `property` e `input`; senão, null. Propriedades verificáveis: $propriedades

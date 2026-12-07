@@ -14,7 +14,7 @@ O modelo é o `qwen3:8b`, servido pelo Ollama.
 
 ## Onde o LLM entra
 
-São oito pontos de chamada, tirados do diagrama de atividades:
+São oito pontos de chamada, tirados do diagrama de atividades, mais o juiz curto das salvaguardas da fala (L8J):
 
 | # | Agente | Nó do diagrama | O que o LLM faz | Saída |
 |---|---|---|---|---|
@@ -26,6 +26,7 @@ São oito pontos de chamada, tirados do diagrama de atividades:
 | L6 | Orchestrator | `create 1 to 4 reinforcement subobjectives` | Escolhe as fases de que a **Lacuna** precisa; a primeira é sempre a EC | fases |
 | L7 | Orchestrator | `invoke llm and choose facilitator based on message only` | Para uma mensagem que não é resposta, escolhe o facilitador | fase de Kolb |
 | L8 | Facilitator | `formulate answer` | Redige a intervenção | texto + metadados |
+| L8J | Facilitator | `judge answer leak` | Juiz curto das salvaguardas: a fala entrega a resposta? | `reveals_answer` + trecho |
 
 Por enquanto, o grafo e a árvore de frações são escritos à mão e carregados de arquivos, então L1 e L2 ainda não são chamados. A interpretação (L3) e o julgamento (L4) ficam em chamadas separadas: interpretar é papel do Tracker, e decidir se um objetivo foi cumprido é gestão de objetivos, papel do Orchestrator.
 

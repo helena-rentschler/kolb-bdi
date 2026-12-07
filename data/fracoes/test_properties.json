@@ -1,0 +1,10 @@
+{
+  "properties": [
+    {"name": "equivalent", "description": "a e b são frações equivalentes (mesma quantidade)", "fields": ["a", "b"]},
+    {"name": "greater_than", "description": "a é maior que b", "fields": ["a", "b"]},
+    {"name": "less_than", "description": "a é menor que b", "fields": ["a", "b"]},
+    {"name": "sum_equals", "description": "a + b é igual a result", "fields": ["a", "b", "result"]},
+    {"name": "difference_equals", "description": "a - b é igual a result", "fields": ["a", "b", "result"]},
+    {"name": "simplified_form", "description": "simplified é a forma simplificada (irredutível) de fraction", "fields": ["fraction", "simplified"]}
+  ]
+}
