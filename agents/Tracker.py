@@ -1,9 +1,12 @@
 from maspy import *
 
 from cognitive_environment.CognitiveEnvironment import ENV_NAME
+from cognitive_environment.Message import MessageType
+from cognitive_environment.assessment import behavior_load, cognitive_load
+from cognitive_environment.constants import BEHAVIOR_WINDOW
 from cognitive_environment.mock_data import load_mock
 from llm.LLMClient import CallPoint, LLMClient, LLMError
-from llm.forms import NEW_MISCONCEPTION, tracker_form
+from llm.forms import NEW_MISCONCEPTION, checklist_score, tracker_form
 
 TRACKER_PROMPT = "tracker"
 TRACKER_PROMPT_VERSION = 1
@@ -27,6 +30,7 @@ class Tracker(Agent):
         super().__init__(agent_name)
         self.llm = llm
         self.add(Belief("subject", subject, adds_event=False))
+        self.add(Belief("reflection_samples", 0, adds_event=False))
 
     @pl(gain, Belief("learning_intent", Any, ENV_NAME), Belief("subject", Any))
     def start_knowledge_graph(self, src, learning_intent, subject) -> None:
@@ -113,6 +117,23 @@ class Tracker(Agent):
                 ),
             )
         )
+        self.add(
+            Goal(
+                "record_cognitive_load",
+                (
+                    message_id,
+                    checklist_score(output.load_signals),
+                    output.message_type.value,
+                    any(hit.misconception_id != NEW_MISCONCEPTION for hit in output.misconceptions),
+                ),
+            )
+        )
+        self.add(
+            Goal(
+                "record_reflection",
+                (message_id, checklist_score(output.reflection_signals)),
+            )
+        )
         for hit in output.misconceptions:
             self.add(
                 Goal(
@@ -181,3 +202,51 @@ class Tracker(Agent):
     @pl(failure, Goal("record_misconception", (Any, Any, Any, Any, Any)))
     def misconception_not_recorded(self, src, hit) -> None:
         self.print(f"Equívoco da mensagem {hit[0]} não registrado: {hit[1]}.")
+
+    @pl(
+        gain,
+        Goal("record_cognitive_load", (Any, Any, Any, Any)),
+        [
+            Belief("messages", Any, ENV_NAME),
+            Belief("evidences", Any, ENV_NAME),
+            Belief("insistance_counter", Any, ENV_NAME),
+            Belief("offtopic_counter", Any, ENV_NAME),
+        ],
+    )
+    def record_cognitive_load(self, src, load, messages, evidences, insistance, offtopic) -> None:
+        message_id, text_load, message_type, reappeared = load
+        message = next(m for m in messages if m.id == message_id)
+        earlier = [e for e in evidences if e.message.id < message_id][-BEHAVIOR_WINDOW:]
+        asked_for_help = [e.type for e in earlier].count(MessageType.REQUEST_HELP) + (
+            message_type == MessageType.REQUEST_HELP.value
+        )
+        behavior = behavior_load(
+            insistance=insistance,
+            offtopic=offtopic,
+            help_requests=asked_for_help,
+            window=BEHAVIOR_WINDOW,
+            length=len(message.content),
+            previous_lengths=[len(e.message.content) for e in earlier],
+            misconception_reappeared=reappeared,
+        )
+        self.updateCognitiveProfile(cognitive_load=cognitive_load(text_load, behavior))
+
+    @pl(failure, Goal("record_cognitive_load", (Any, Any, Any, Any)))
+    def cognitive_load_not_recorded(self, src, load) -> None:
+        self.print(f"Carga cognitiva da mensagem {load[0]} não registrada.")
+
+    @pl(
+        gain,
+        Goal("record_reflection", (Any, Any)),
+        [Belief("metacognitive_profile", Any, ENV_NAME), Belief("reflection_samples", Any)],
+    )
+    def record_reflection(self, src, reflection, profile, samples) -> None:
+        _, depth = reflection
+        average = profile.reflection_depth_avg + (depth - profile.reflection_depth_avg) / (samples + 1)
+        self.updateMetacognitiveProfile(reflection_depth_avg=average)
+        self.rm(Belief("reflection_samples", samples))
+        self.add(Belief("reflection_samples", samples + 1, adds_event=False))
+
+    @pl(failure, Goal("record_reflection", (Any, Any)))
+    def reflection_not_recorded(self, src, reflection) -> None:
+        self.print(f"Reflexão da mensagem {reflection[0]} não registrada.")

@@ -7,12 +7,14 @@ from cognitive_environment.KnowledgeGraph import Relation
 from cognitive_environment.mock_data import load_mock
 from llm.LLMClient import CallPoint, LLMClient, LLMError
 from llm.compose import build_compose_request
-from llm.forms import LacunaPhasesOutput, fulfilment_form
+from llm.forms import FacilitatorChoiceOutput, LacunaPhasesOutput, fulfilment_form
 
 FULFILMENT_PROMPT = "fulfilment"
 FULFILMENT_PROMPT_VERSION = 1
 LACUNA_PROMPT = "lacuna_phases"
 LACUNA_PROMPT_VERSION = 1
+FREE_FACILITATOR_PROMPT = "free_facilitator"
+FREE_FACILITATOR_PROMPT_VERSION = 1
 
 
 class Orchestrator(Agent):
@@ -238,3 +240,60 @@ class Orchestrator(Agent):
     def request_speech(self, src, kind, current, messages) -> None:
         request = build_compose_request(kind, current, messages)
         self.send(f"Facilitator_{request.phase}", achieve, Goal("compose", (request.phase, request)))
+
+    # Mensagem que não é resposta (L7): pergunta ou pedido, sem ligação com o Objetivo atual
+
+    @pl(gain, Belief("evidences", Any, ENV_NAME))
+    def route_new_evidence(self, src, evidences) -> None:
+        # A lista também muda quando uma evidência é julgada; cada mensagem é encaminhada uma vez.
+        if not evidences:
+            return
+        message_id, message_type = evidences[-1].message.id, evidences[-1].type.value
+        if self.has(Belief("message_routed", message_id)):
+            return
+        self.add(Belief("message_routed", message_id, adds_event=False))
+        self.add(Goal("handle_message", (message_id, message_type)))
+
+    @pl(gain, Goal("handle_message", (Any, "Question")))
+    def handle_question(self, src, message) -> None:
+        message_id, _ = message
+        self.add(Goal("choose_free_facilitator", message_id))
+
+    @pl(gain, Goal("handle_message", (Any, "Request_example")))
+    def handle_example_request(self, src, message) -> None:
+        message_id, _ = message
+        self.add(Goal("choose_free_facilitator", message_id))
+
+    @pl(gain, Goal("handle_message", (Any, "Request_help")))
+    def handle_help_request(self, src, message) -> None:
+        message_id, _ = message
+        self.add(Goal("choose_free_facilitator", message_id))
+
+    @pl(
+        gain,
+        Goal("choose_free_facilitator", Any),
+        [Belief("messages", Any, ENV_NAME), Belief("subject", Any)],
+    )
+    def choose_free_facilitator(self, src, message_id, messages, subject) -> None:
+        message = next(m for m in messages if m.id == message_id)
+        try:
+            choice = self.llm.ask(
+                CallPoint.L7,
+                FacilitatorChoiceOutput,
+                message_id=message_id,
+                prompt_name=FREE_FACILITATOR_PROMPT,
+                version=FREE_FACILITATOR_PROMPT_VERSION,
+                variables={"mensagem": message.content, "assunto": subject},
+            )
+        except LLMError as error:
+            raise ActionFailed(str(error)) from error
+        self.add(Goal("request_free_speech", choice.phase), instant=False)
+
+    @pl(failure, Goal("choose_free_facilitator", Any))
+    def no_free_facilitator(self, src, message_id) -> None:
+        self.print(f"Mensagem {message_id} sem facilitador: o LLM não devolveu uma saída válida.")
+
+    @pl(gain, Goal("request_free_speech", Any), Belief("messages", Any, ENV_NAME))
+    def request_free_speech(self, src, phase, messages) -> None:
+        request = build_compose_request("free", None, messages, phase=phase)
+        self.send(f"Facilitator_{phase}", achieve, Goal("compose", (phase, request)))
