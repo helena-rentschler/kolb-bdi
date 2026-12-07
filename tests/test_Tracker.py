@@ -7,7 +7,7 @@ from agents.Communicator import Communicator
 from agents.Tracker import Tracker
 from cognitive_environment.CognitiveEnvironment import CognitiveEnvironment
 from cognitive_environment.Message import MessageType
-from cognitive_environment.constants import CONFIDENCE_GAMMA, MASTERY_BETA
+from cognitive_environment.constants import BEHAVIOR_WINDOW, CONFIDENCE_GAMMA, LOAD_ALPHA, MASTERY_BETA
 from llm.FakeLLM import FakeLLM
 from llm.LLMClient import CallPoint
 from tests.conftest import percept_value
@@ -179,3 +179,84 @@ def test_an_invalid_interpretation_leaves_the_environment_untouched(env, session
 
     assert percept_value(env, "evidences") == []
     assert percept_value(env, "misconceptions") == []
+
+
+def profile_after(env, attribute, profile="cognitive_profile"):
+    return getattr(percept_value(env, profile), attribute)
+
+
+def test_text_load_alone_is_the_share_of_marked_items_weighted_by_alpha(env, session):
+    load = checklist("c") | {"c1": item(True, "não entendi"), "c2": item(True, "tô perdido")}
+    communicator = start_session(
+        env, session, {CallPoint.L3: interpretation(load_signals=load)}
+    )
+
+    say(env, communicator, "Não entendi nada, tô perdido com essas frações.", 2)
+    wait_for(lambda: profile_after(env, "cognitive_load") > 0)
+
+    assert profile_after(env, "cognitive_load") == pytest.approx(LOAD_ALPHA * 2 / 6)
+
+
+def test_behavior_load_alone_comes_from_counters_and_help_requests(env, session):
+    communicator = start_session(
+        env, session, {CallPoint.L3: interpretation(message_type="Request_help")}
+    )
+    env.incrementInsistance("Orchestrator")
+    env.incrementInsistance("Orchestrator")
+
+    say(env, communicator, "Me ajuda com essa soma de frações?", 2)
+    wait_for(lambda: profile_after(env, "cognitive_load") > 0)
+
+    behavior = (1 + 0 + 1 / BEHAVIOR_WINDOW + 0 + 0) / 5
+    assert profile_after(env, "cognitive_load") == pytest.approx((1 - LOAD_ALPHA) * behavior)
+
+
+def test_text_and_behavior_loads_are_combined(env, session):
+    load = checklist("c") | {"c3": item(True, "me ajuda")}
+    responses = [
+        interpretation([hit("new", "somei os de cima e os de baixo")]),
+        interpretation([hit("m1", "somei os numeradores")], load_signals=load),
+    ]
+    communicator = start_session(env, session, {CallPoint.L3: responses})
+    say(env, communicator, SUM, 2)
+    wait_for(lambda: percept_value(env, "misconceptions"))
+    env.incrementOfftopic("Orchestrator")
+    env.incrementOfftopic("Orchestrator")
+
+    say(env, communicator, "Somei os numeradores de novo, me ajuda.", 3)
+    wait_for(lambda: len(percept_value(env, "evidences")) == 2)
+    wait_for(lambda: profile_after(env, "cognitive_load") > 0.2)
+
+    behavior = (0 + 1 + 0 + 0 + 1) / 5
+    expected = LOAD_ALPHA * 1 / 6 + (1 - LOAD_ALPHA) * behavior
+    assert profile_after(env, "cognitive_load") == pytest.approx(expected)
+
+
+def test_reflection_depth_is_the_running_average_of_the_messages(env, session):
+    first = checklist("r") | {"r1": item(True, "somei"), "r2": item(True, "porque")}
+    second = {f"r{n}": item(True, "somei") for n in range(1, 5)} | {"r5": item(), "r6": item()}
+    responses = [
+        interpretation(reflection_signals=first),
+        interpretation(reflection_signals=second),
+    ]
+    communicator = start_session(env, session, {CallPoint.L3: responses})
+
+    say(env, communicator, "Somei os dois porque são frações.", 2)
+    wait_for(lambda: profile_after(env, "reflection_depth_avg", "metacognitive_profile") > 0)
+    assert profile_after(env, "reflection_depth_avg", "metacognitive_profile") == pytest.approx(2 / 6)
+
+    say(env, communicator, "Somei de novo, somei mais uma vez.", 3)
+    wait_for(lambda: profile_after(env, "reflection_depth_avg", "metacognitive_profile") > 0.4)
+    assert profile_after(env, "reflection_depth_avg", "metacognitive_profile") == pytest.approx(
+        (2 / 6 + 4 / 6) / 2
+    )
+
+
+def test_an_invalid_interpretation_leaves_the_profiles_untouched(env, session):
+    communicator = start_session(env, session, {CallPoint.L3: "isto não é JSON"})
+
+    say(env, communicator, "Não entendi nada.", 2)
+    time.sleep(0.5)
+
+    assert profile_after(env, "cognitive_load") == 0
+    assert profile_after(env, "reflection_depth_avg", "metacognitive_profile") == 0

@@ -1,5 +1,6 @@
 import json
 import time
+from dataclasses import replace
 
 import maspy.agent
 import pytest
@@ -10,11 +11,13 @@ from agents.Facilitator import FacilitatorCA, FacilitatorEA, FacilitatorEC, Faci
 from agents.Orchestrator import Orchestrator
 from agents.Tracker import Tracker
 from cognitive_environment.CognitiveEnvironment import ENV_NAME, CognitiveEnvironment
+from llm.ExampleBank import load_examples
 from llm.compose import build_compose_request
 from llm.FakeLLM import FakeLLM
 from llm.LLMClient import CallPoint
 from tests.conftest import first_ec_objective, percept_value
 
+HONEST = {"reveals_answer": False, "evidence": ""}
 INTENT = "quero aprender frações"
 FIRST_OBJECTIVE = "Dividir uma pizza em 4 partes iguais, comer 3 e dizer que fração foi comida"
 
@@ -29,7 +32,7 @@ class Tutor:
     def __init__(self, tmp_path, responses):
         Admin().reset_instance()
         self.log_path = tmp_path / "calls.jsonl"
-        self.llm = FakeLLM(responses, log_path=self.log_path)
+        self.llm = FakeLLM({CallPoint.L8J: HONEST} | responses, log_path=self.log_path)
         self.env = CognitiveEnvironment(ENV_NAME, user_id="aluno")
         self.communicator = Communicator()
         self.orchestrator = Orchestrator(llm=self.llm)
@@ -56,7 +59,8 @@ class Tutor:
     def calls(self):
         if not self.log_path.exists():
             return []
-        return [json.loads(line) for line in self.log_path.read_text(encoding="utf-8").splitlines()]
+        lines = self.log_path.read_text(encoding="utf-8").splitlines()
+        return [call for call in map(json.loads, lines) if call["call_point"] != "L8J"]
 
     def stop(self):
         Admin().stop_agents(self.agents)
@@ -148,15 +152,28 @@ def test_two_close_requests_are_delivered_once_each_and_one_at_a_time(tutor):
     assert system.communicator.max_intentions == 1
 
 
-def test_a_failed_llm_call_is_handled_by_the_failure_plan_and_the_facilitator_keeps_working(tutor):
-    system = tutor({CallPoint.L8: [None, None, speech()]})
+def test_a_failed_llm_call_makes_the_facilitator_use_an_example_from_the_bank(tutor):
+    system = tutor({CallPoint.L8: [None, None]})
     request = build_compose_request("new_objective", first_ec_objective(), [])
-    facilitator = system.facilitators[0]
 
     system.communicator.send("Facilitator_EC", achieve, Goal("compose", ("EC", request)))
+
+    assert system.wait_for(lambda: system.tutor_lines())
+    (line,) = system.tutor_lines()
+    assert line in [e.text for e in load_examples() if (e.phase, e.kind) == ("EC", "new_objective")]
+
+
+def test_without_an_example_for_the_phase_and_kind_the_failure_plan_keeps_the_facilitator_working(tutor):
+    system = tutor({CallPoint.L8: [None, None, speech("confirm", "OR", "O que você nota?")]})
+    no_example = build_compose_request("confirm", first_ec_objective(), [])
+    no_example = replace(no_example, phase="OR")
+    facilitator = system.facilitators[1]
+
+    system.communicator.send("Facilitator_OR", achieve, Goal("compose", ("OR", no_example)))
     assert system.wait_for(lambda: system.calls() and "error" in system.calls()[0])
+    time.sleep(0.2)
     assert system.tutor_lines() == []
 
-    system.communicator.send("Facilitator_EC", achieve, Goal("compose", ("EC", request)))
+    system.communicator.send("Facilitator_OR", achieve, Goal("compose", ("OR", no_example)))
     assert system.wait_for(lambda: system.tutor_lines())
     assert facilitator.running
