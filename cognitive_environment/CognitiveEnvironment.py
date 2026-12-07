@@ -85,6 +85,7 @@ class CognitiveEnvironment(Environment):
         misconceptions.append(misconception)
         self.change(percept, values=(misconceptions,))
         self._register_misconception_in_graph(misconception)
+        self._create_or_change("misconception_to_review", misconception.messages[-1].id)
         return misconception
 
     def reinforceMisconception(
@@ -102,7 +103,14 @@ class CognitiveEnvironment(Environment):
         misconception.active = True
         self.change(percept, values=(misconceptions,))
         self._register_misconception_in_graph(misconception)
+        self._create_or_change("misconception_to_review", misconception.messages[-1].id)
         return misconception
+
+    def clearMisconceptionToReview(self, agt) -> None:
+        """O Orchestrator já olhou os equívocos da mensagem."""
+        percept = self.get(Percept("misconception_to_review"), ck_values=False)
+        if percept is not None:
+            self.delete(percept)
 
     def _register_misconception_in_graph(self, misconception: Misconception) -> None:
         """Equívoco detectado: o domínio dos alvos desce (β) e a confiança sobe (γ)."""
@@ -149,6 +157,12 @@ class CognitiveEnvironment(Environment):
         if evidence.type is MessageType.ANSWER:
             self._create_or_change("evidence_to_judge", evidence.message.id)
         return evidence
+
+    def clearEvidenceToJudge(self, agt) -> None:
+        """A resposta não será julgada: o turno foi para um Subobjetivo de esclarecimento."""
+        pending = self.get(Percept("evidence_to_judge"), ck_values=False)
+        if pending is not None:
+            self.delete(pending)
 
     def recordFulfilment(self, agt, message_id: int, fulfilled: bool) -> Evidence:
         """O julgamento (L4) da Evidência de uma resposta: cumpre ou não o Objetivo atual."""
@@ -519,6 +533,7 @@ class CognitiveEnvironment(Environment):
             raise ValueError("O objetivo atual precisa estar aberto.")
         self._create_or_change("current_goal", objective)
         self._create_or_change("current_goal_id", objective.id)
+        self._create_or_change("current_goal_kind", objective.kind)
         self._set_counter("insistance_counter", 0)
         self._set_counter("offtopic_counter", 0)
         return objective
@@ -563,6 +578,13 @@ class CognitiveEnvironment(Environment):
     def _set_counter(self, name: str, value: int) -> int:
         self.change(self._percept(name), values=(value,))
         return value
+
+    def returnToParentObjective(self, agt) -> Objective:
+        """Encerrado um Subobjetivo de esclarecimento, a sessão volta ao objetivo pai."""
+        current = self._percept("current_goal").values
+        if current.parent is None or not current.parent.is_open:
+            raise ActionFailed("no_open_parent_objective")
+        return self.setCurrentObjective(agt, current.parent)
 
     def selectFirstObjective(self, agt) -> Objective:
         """O primeiro objetivo da sessão: o primeiro objetivo aberto do ramo EC."""
