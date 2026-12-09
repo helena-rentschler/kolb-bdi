@@ -15,6 +15,7 @@ from evaluation.student import StudentProfile, StudentStyle
 from llm.call_log import DEFAULT_LOG_PATH
 from llm.config import LLM_MODEL
 from llm.OllamaClient import OllamaClient
+from llm.GroqClient import GroqClient 
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -24,13 +25,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--misconception", required=True)
     parser.add_argument("--style", choices=[s.value for s in StudentStyle], default=StudentStyle.CONFIDENT_WRONG.value)
     parser.add_argument("--max-turns", type=int, default=12)
-    parser.add_argument("--model", default=LLM_MODEL)
+    parser.add_argument("--backend", choices=["ollama", "groq"], default="ollama")
+    parser.add_argument("--model", default=None)
     parser.add_argument("--runs-dir", type=Path, default=DEFAULT_LOG_PATH.parent / "runs")
     args = parser.parse_args(argv)
 
     run_dir = args.runs_dir / datetime.now().strftime("%Y%m%d-%H%M%S")
     log_path = run_dir / "calls.jsonl"
-    llm = OllamaClient(model=args.model, log_path=log_path)
+    if args.backend == "ollama":
+        llm = OllamaClient(model=args.model or LLM_MODEL, log_path=log_path)
+    else:
+        llm = GroqClient(model=args.model or "openai/gpt-oss-120b", log_path=log_path)
     profile = StudentProfile(args.subject, args.intent, args.misconception, StudentStyle(args.style))
 
     result = run_session(profile, tutor_llm=llm, student_llm=llm, max_turns=args.max_turns)

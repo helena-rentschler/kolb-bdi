@@ -14,7 +14,8 @@ from typing import Any
 
 from nicegui import app, ui
 
-from llm.OllamaClient import OllamaClient
+from llm.call_log import DEFAULT_LOG_PATH
+from llm.config import LLM_BACKEND, make_llm
 
 from .graph_view import graph_from_knowledge
 from .session import ChatLine, Summary, TutorSession
@@ -271,7 +272,8 @@ def main() -> None:
     args = parser.parse_args()
 
     global session
-    session = TutorSession(OllamaClient())
+    print(f"[ui] backend LLM: {LLM_BACKEND}")
+    session = TutorSession(make_llm(log_path=DEFAULT_LOG_PATH))
     session.start()
     app.on_shutdown(session.stop)
     ui.run(title="Tutor", host=HOST, port=args.port, reload=False, show=not args.no_browser)
