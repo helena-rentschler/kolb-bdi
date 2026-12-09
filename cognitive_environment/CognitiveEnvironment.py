@@ -560,6 +560,18 @@ class CognitiveEnvironment(Environment):
         """O aluno pediu para encerrar o Objetivo atual. O Orchestrator percebe e o marca como pulado."""
         self._create_or_change("finish_request", True)
 
+    def restartSubject(self, agt) -> None:
+        """Volta ao começo da sessão: sem grafo, sem árvore e sem intenção de aprendizagem.
+
+        A próxima mensagem do aluno vira a nova intenção e o grafo é montado de novo.
+        """
+        self.change(self._percept("knowledge_graph"), values=(KnowledgeGraph(),))
+        self.change(self._percept("objective_tree"), values=(ObjectiveTree(""),))
+        for name in ("learning_intent", "knowledge_graph_ready", "knowledge_graph_source"):
+            percept = self.get(Percept(name), ck_values=False)
+            if percept is not None:
+                self.delete(percept)
+
     def clearFinishRequest(self, agt) -> None:
         percept = self.get(Percept("finish_request"), ck_values=False)
         if percept is not None:
@@ -608,14 +620,23 @@ class CognitiveEnvironment(Environment):
     def selectNextKolbPhase(self, agt) -> Objective:
         """Passa para o próximo irmão aberto do Objetivo atual (a próxima Fase de Kolb).
 
-        Falha (ActionFailed) quando não há irmão aberto.
+        Sem irmão aberto, o ramo acabou: ele é encerrado (se todos os filhos já estão) e a
+        busca sobe para o próximo ramo aberto. Falha (ActionFailed) quando a trilha acabou.
         """
         tree = self._percept("objective_tree").values
-        current = self._percept("current_goal").values
-        following = tree.next_open_sibling(current)
-        if following is None:
-            raise ActionFailed("no_next_kolb_phase")
-        return self.setCurrentObjective(agt, tree.first_open_leaf(following))
+        objective = self._percept("current_goal").values
+        while objective is not None:
+            following = tree.next_open_sibling(objective)
+            if following is not None:
+                return self.setCurrentObjective(agt, tree.first_open_leaf(following))
+            parent = objective.parent
+            if objective.kind != "normal" and parent is not None and parent.is_open:
+                # Acabaram os subobjetivos da sessão (reforço): o aluno volta ao objetivo de origem.
+                return self.setCurrentObjective(agt, parent)
+            if parent is not None and parent.is_open and not any(c.is_open for c in parent.children):
+                self._close_objective(parent, "fulfilled")
+            objective = parent
+        raise ActionFailed("no_next_kolb_phase")
 
     def markObjectiveFulfilled(self, agt, objective: Objective | str) -> Objective:
         """Objetivo cumprido (julgado pelo LLM, L4/L5).
@@ -672,11 +693,15 @@ class CognitiveEnvironment(Environment):
 
     # Carga do grafo e da árvore (por enquanto, de arquivos mockados em data/)
 
-    def loadKnowledgeGraph(self, agt, data: Mapping[str, Any]) -> KnowledgeGraph:
+    def loadKnowledgeGraph(
+        self, agt, data: Mapping[str, Any], source: str = "subject"
+    ) -> KnowledgeGraph:
         """Cria os conceitos e relações e sinaliza knowledge_graph_ready.
 
         Domínio e confiança sempre começam em 0, mesmo que o arquivo traga outros valores.
+        source: "subject" para o grafo escrito à mão do assunto, "llm" para o gerado (L1).
         """
+        self._create_or_change("knowledge_graph_source", source)
         for concept in data.get("concepts", []):
             self.createConcept(agt, {**concept, "mastery": 0.0, "confidence": 0.0})
         for relation in data.get("relations", []):
