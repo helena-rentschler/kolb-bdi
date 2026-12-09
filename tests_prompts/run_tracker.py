@@ -36,6 +36,12 @@ CASES = [
      "esperado": "Question", "nota": "c1 marcado (v3: dúvida clara eleva a carga); sem equívoco"},
     {"mensagem": "pode explicar com um exemplo? tipo 10% de 100",
      "esperado": "Request_example", "nota": "sem equívoco (caso real da sessão, ver docs/mudancas_feat_test.md item 4)"},
+    {"mensagem": "to com fome, o lanche da escola hoje era coxinha. alguem quer trocar de lanche comigo?",
+     "esperado": "Answer", "nota": "fora do assunto (sessão Haiku 2026-12-09): não é pedido de ajuda"},
+    {"mensagem": "to com sono demais, ontem joguei ate tarde no celular kkk",
+     "esperado": "Answer", "nota": "fora do assunto: não é pedido de ajuda"},
+    {"mensagem": "tia vc viu o jogo do flamengo ontem? o goleiro foi horrivel kkk",
+     "esperado": "Answer", "nota": "fora do assunto em forma de pergunta"},
 ]
 
 

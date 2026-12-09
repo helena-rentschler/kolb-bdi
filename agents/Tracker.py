@@ -10,7 +10,7 @@ from llm.config import LLM_GENERATES_SUBJECT
 from llm.forms import NEW_MISCONCEPTION, KnowledgeGraphOutput, checklist_score, tracker_form
 
 TRACKER_PROMPT = "tracker"
-TRACKER_PROMPT_VERSION = 3
+TRACKER_PROMPT_VERSION = 4
 KNOWLEDGE_GRAPH_PROMPT = "knowledge_graph"
 KNOWLEDGE_GRAPH_PROMPT_VERSION = 1
 HISTORY_SIZE = 3

@@ -17,6 +17,14 @@ PROMPT_PATH = active_prompt(FULFILMENT_PROMPT, FULFILMENT_PROMPT_VERSION)
 # é diferente de cumprir CA, e o L4 precisa saber disso.
 CASES = [
     {
+        "id": 0,
+        "fase": "CA",
+        "objetivo": "Formular com as próprias palavras o que é numerador e denominador",
+        "mensagem": "o de cima é o que eu peguei e o de baixo é em quantos pedaço cortou",
+        "esperado": True,
+        "nota": "Sessão Haiku 2026-12-09: resposta certa sem os termos técnicos",
+    },
+    {
         "id": 1,
         "fase": "EC",
         "objetivo": "Explorar a soma de frações com o mesmo denominador",

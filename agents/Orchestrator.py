@@ -29,7 +29,7 @@ from llm.forms import (
 from llm.safeguards import similarity
 
 FULFILMENT_PROMPT = "fulfilment"
-FULFILMENT_PROMPT_VERSION = 2
+FULFILMENT_PROMPT_VERSION = 3
 LACUNA_PROMPT = "lacuna_phases"
 LACUNA_PROMPT_VERSION = 2
 REINFORCEMENT_PROMPT = "reinforcement_fulfilment"
