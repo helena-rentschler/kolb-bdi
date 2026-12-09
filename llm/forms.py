@@ -110,9 +110,9 @@ class MisconceptionHit(Form):
 
 class TrackerOutput(MessageForm):
     message_type: MessageType
-    concept_ids: list[str]
-    relation_ids: list[str]
-    misconceptions: list[MisconceptionHit]
+    concept_ids: list[str] = []
+    relation_ids: list[str] = []
+    misconceptions: list[MisconceptionHit] = []
     load_signals: LoadChecklist
     reflection_signals: ReflectionChecklist
 
@@ -191,7 +191,7 @@ class FacilitatorOutput(Form):
     text: Annotated[str, Field(min_length=1)]
     kind: ComposeKind
     phase: KolbPhase
-    test_case: list[ExampleClaim] | None
+    test_case: list[ExampleClaim] | None = None
 
 
 class AnswerJudgeOutput(Form):
