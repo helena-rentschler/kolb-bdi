@@ -243,3 +243,36 @@ def test_an_answer_that_also_fulfils_the_origin_closes_both_and_moves_on(tutor):
     assert system.tutor_lines()[-1] == NEXT_PHASE
     l4 = [c for c in system.calls() if c["call_point"] == "L4"]
     assert len(l4) == 2 and parent.description in l4[1]["input"]
+
+
+def test_a_skipped_clarification_does_not_reopen_for_the_same_misconception(tutor):
+    """Sessão Haiku 2026-12-09: o esclarecimento pulado reabria na hora (o16 → o17), e o aluno
+    nunca chegava à decomposição. Pulado o esclarecimento, a resposta vai ao juiz do objetivo."""
+    from maspy import Belief
+
+    again = tracker_output(misconceptions=True)
+    again["misconceptions"][0]["misconception_id"] = "m1"
+    system = start(
+        tutor,
+        tracker=[tracker_output(misconceptions=True), again],
+        judgements=judgement(False),
+        speeches=[
+            speech(),
+            speech("clarify", "EC", CLARIFY_SPEECH),
+            speech("skipped", "EC", BACK_SPEECH),
+            speech("insist", "EC", "Pense em duas barras iguais: uma cortada em 4 e outra em 2. Onde o pedaço é maior?"),
+        ],
+    )
+    parent = percept_value(system.env, "current_goal")
+    system.say(ERROR)
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
+    system.communicator.add(Belief("Finish_requested"))
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 3)
+
+    system.say(ERROR)
+
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 4)
+    assert len(parent.children) == 1
+    assert percept_value(system.env, "current_goal") is parent
+    assert any(c["call_point"] == "L4" for c in system.calls())
+    assert "insist" in system.calls()[-1]["input"]

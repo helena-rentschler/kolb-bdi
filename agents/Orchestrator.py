@@ -250,8 +250,11 @@ class Orchestrator(Agent):
 
     @staticmethod
     def is_being_clarified(misconception, objective) -> bool:
+        # Um esclarecimento pulado não reabre para o mesmo equívoco no mesmo objetivo: a resposta
+        # vai ao juiz, e o caminho normal (insistir, pista, decompor pela lacuna) segue dali.
         return objective.misconception is misconception or any(
-            child.is_open and child.misconception is misconception for child in objective.children
+            child.misconception is misconception and (child.is_open or child.status == "skipped")
+            for child in objective.children
         )
 
     @pl(
