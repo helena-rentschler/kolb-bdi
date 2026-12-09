@@ -31,7 +31,7 @@ from llm.safeguards import similarity
 FULFILMENT_PROMPT = "fulfilment"
 FULFILMENT_PROMPT_VERSION = 2
 LACUNA_PROMPT = "lacuna_phases"
-LACUNA_PROMPT_VERSION = 1
+LACUNA_PROMPT_VERSION = 2
 REINFORCEMENT_PROMPT = "reinforcement_fulfilment"
 REINFORCEMENT_PROMPT_VERSION = 1
 FREE_FACILITATOR_PROMPT = "free_facilitator"

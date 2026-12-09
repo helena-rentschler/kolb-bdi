@@ -27,7 +27,7 @@ def start_reinforcing(tutor, tmp_path, *, speeches):
     """Três respostas travadas (insistir, pista do CA) decompõem o objetivo em reforços EC, OR e CA."""
     prompts = tmp_path / "prompts"
     shutil.copytree(PROMPTS_DIR, prompts)
-    (prompts / "lacuna_phases_v1.md").write_text("$lacuna $mensagem", encoding="utf-8")
+    (prompts / "lacuna_phases_v2.md").write_text("$lacuna $mensagem", encoding="utf-8")
     (prompts / "reinforcement_fulfilment_v1.md").write_text("$reforcos | $mensagem", encoding="utf-8")
     system = tutor(
         {

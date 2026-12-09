@@ -23,7 +23,7 @@ def stall(system, answers=STALLED):
 def start_session(tutor, tmp_path, *, tracker, speeches, phases=("EC", "CA")):
     prompts = tmp_path / "prompts"
     shutil.copytree(PROMPTS_DIR, prompts)
-    (prompts / "lacuna_phases_v1.md").write_text(
+    (prompts / "lacuna_phases_v2.md").write_text(
         "Lacuna:\n$lacuna\nMensagem: $mensagem\n", encoding="utf-8"
     )
     system = tutor(
