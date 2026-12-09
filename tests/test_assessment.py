@@ -95,3 +95,10 @@ def test_final_load_mixes_text_and_behavior_with_alpha():
     assert cognitive_load(1.0, 0.0) == pytest.approx(0.5)
     assert cognitive_load(0.0, 1.0) == pytest.approx(0.5)
     assert cognitive_load(0.4, 0.8) == pytest.approx(0.6)
+
+
+def test_a_clear_doubt_puts_the_load_at_least_at_the_doubt_load():
+    from cognitive_environment.constants import DOUBT_LOAD
+
+    assert cognitive_load(1 / 6, 0.0, doubt=True) == pytest.approx(DOUBT_LOAD)
+    assert cognitive_load(1.0, 1.0, doubt=True) == pytest.approx(1.0)

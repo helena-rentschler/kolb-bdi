@@ -5,6 +5,7 @@ from .KnowledgeGraph import Concept, Relation
 from .constants import (
     CONFIDENCE_MIN,
     INSISTANCE_THRESHOLD,
+    DOUBT_LOAD,
     LOAD_ALPHA,
     OFFTOPIC_N,
     RELEVANCE_CONFIDENCE_FLOOR,
@@ -94,9 +95,11 @@ def behavior_load(
     return sum(signals) / len(signals)
 
 
-def cognitive_load(text_load: float, behavior: float) -> float:
-    """Carga final: α × texto + (1 − α) × comportamento."""
-    return LOAD_ALPHA * text_load + (1 - LOAD_ALPHA) * behavior
+def cognitive_load(text_load: float, behavior: float, *, doubt: bool = False) -> float:
+    """Carga final: α × texto + (1 − α) × comportamento. Uma dúvida clara leva a carga a pelo
+    menos DOUBT_LOAD: sozinha ela marca um item de seis e não passaria do limiar."""
+    load = LOAD_ALPHA * text_load + (1 - LOAD_ALPHA) * behavior
+    return max(load, DOUBT_LOAD) if doubt else load
 
 
 def most_relevant_misconception(candidates, objective_targets: Iterable[Target]):

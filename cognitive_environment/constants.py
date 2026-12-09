@@ -22,9 +22,18 @@ OFFTOPIC_N = 2
 INSISTANCE_THRESHOLD = 2
 """Tentativas no assunto, na mesma fase, antes de decompor."""
 
+MAX_ATTEMPTS_PER_OBJECTIVE = 3
+"""Respostas no assunto sem cumprir o mesmo objetivo antes de decompor pela lacuna (reforço).
+Antes disso: a 1ª insiste e a 2ª (INSISTANCE_THRESHOLD) recebe uma pista do CA. Sem lacuna,
+uma pergunta de confirmação; num objetivo já decomposto ou já confirmado, segue para a próxima fase."""
+
 # Perfil cognitivo
 COGNITIVE_LOAD_LIMIAR = 0.6
 """Carga cognitiva que dispara o Subobjetivo de alívio de carga."""
+
+DOUBT_LOAD = 0.8
+"""Carga mínima quando o aluno mostra dúvida clara ("não entendi", "o que é numerador?"):
+acima do limiar, para o CA explicar logo de forma simples."""
 
 LOAD_ALPHA = 0.5
 """Peso da carga do texto na carga final: α × texto + (1 − α) × comportamento."""
