@@ -16,8 +16,7 @@ from typing import Any
 from nicegui import app, ui
 
 from llm.call_log import DEFAULT_LOG_PATH
-from llm.config import LLM_MODEL
-from llm.OllamaClient import OllamaClient
+from llm.config import GROQ_MODEL, LLM_BACKEND, LLM_MODEL, make_llm
 
 from .debug_page import build_debug_page
 from .graph_view import graph_from_knowledge
@@ -288,10 +287,10 @@ def _run_info() -> dict:
         ).stdout.strip() or None
     except OSError:
         commit = None
-    flags = ("TUTOR_LLM_SUBJECT", "TUTOR_LLM_THINK", "TUTOR_LLM_MODEL", "TUTOR_RESPONSE_TIMEOUT")
+    flags = ("TUTOR_LLM_SUBJECT", "TUTOR_LLM_THINK", "TUTOR_LLM_MODEL", "TUTOR_RESPONSE_TIMEOUT", "LLM_BACKEND")
     return {
         "inicio": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "modelo": LLM_MODEL,
+        "modelo": GROQ_MODEL if LLM_BACKEND == "groq" else LLM_MODEL,
         "commit": commit,
         "flags": {name: os.environ.get(name) for name in flags},
     }
@@ -305,7 +304,8 @@ def main() -> None:
 
     global session, debug_source
     debug_source = (end_of(DEFAULT_LOG_PATH), install_agent_notes())
-    session = TutorSession(OllamaClient())
+    print(f"[ui] backend LLM: {LLM_BACKEND}")
+    session = TutorSession(make_llm(log_path=DEFAULT_LOG_PATH))
     stop_recording = start_recording(
         session.snapshot, CallLogReader(DEFAULT_LOG_PATH, debug_source[0]), debug_source[1], _run_info()
     )

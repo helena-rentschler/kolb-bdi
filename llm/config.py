@@ -1,7 +1,23 @@
 import os
+from pathlib import Path
 
 LLM_MODEL = os.environ.get("TUTOR_LLM_MODEL", "qwen3:8b")
 """Modelo do Ollama para L1 a L8; TUTOR_LLM_MODEL troca sem mexer no código (ex.: qwen3:14b)."""
+
+LLM_BACKEND = os.environ.get("LLM_BACKEND", "ollama")
+"""'ollama' (produção) ou 'groq' (teste rápido; precisa de GROQ_API_KEY e do pacote openai)."""
+
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+"""Modelo do Groq quando LLM_BACKEND=groq."""
+
+
+def make_llm(log_path: Path):
+    """Cria o LLMClient conforme LLM_BACKEND. Usado pela UI e pelo evaluation.run."""
+    if LLM_BACKEND == "groq":
+        from .GroqClient import GroqClient
+        return GroqClient(log_path=log_path, model=GROQ_MODEL)
+    from .OllamaClient import OllamaClient
+    return OllamaClient(model=LLM_MODEL, log_path=log_path)
 
 LLM_MAX_ATTEMPTS = 2
 """Tentativas por chamada quando a saída não passa no formulário ou o servidor falha."""

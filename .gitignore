@@ -224,3 +224,5 @@ __marimo__/
 
 # Registro das chamadas ao LLM
 logs/
+
+tests_prompts/resultados_tests_prompts/
