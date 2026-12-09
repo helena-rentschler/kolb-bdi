@@ -19,7 +19,7 @@ from llm.safeguards import (
     check_shape,
     similarity,
 )
-from tests.conftest import first_ec_objective
+from tests.conftest import first_ec_objective, speech_parts
 from tools.check_test_case import load_checker
 
 GOOD = "Imagine uma pizza dividida em 4 partes iguais. Quantas partes você comeria?"
@@ -29,7 +29,7 @@ LEAKS = {"reveals_answer": True, "evidence": "entrega a regra"}
 
 
 def speech(text=GOOD, test_case=None, kind="new_objective", phase="EC"):
-    return {"text": text, "kind": kind, "phase": phase, "test_case": test_case}
+    return speech_parts(text, kind, phase, test_case)
 
 
 def request(messages=()):
@@ -68,6 +68,22 @@ def test_a_speech_with_more_than_three_sentences_or_without_a_single_final_quest
 def test_a_speech_with_up_to_three_sentences_and_one_final_question_passes():
     assert check_shape(GOOD).ok
     assert check_shape("Pense em 1/2 de pizza. E em 1.5 pizzas. Qual é maior?").ok
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Você já fez isso alguma vez?", "Consegue imaginar a pizza?", "Será que dá certo?", "Você sabe dividir?",
+     "Com o desenho, você consegue ver se 3/8 ou 2/4 é maior?"],
+)
+def test_a_closing_question_answered_with_yes_or_no_fails(question):
+    verdict = check_shape(f"Pense numa pizza dividida em 4. {question}")
+
+    assert not verdict.ok
+    assert "sim ou não" in verdict.reason
+
+
+def test_an_open_closing_question_that_mentions_ja_passes():
+    assert check_shape("Pense numa pizza dividida em 4. Como você já faria essa divisão?").ok
 
 
 @pytest.mark.parametrize(
@@ -162,7 +178,7 @@ def test_a_judge_that_does_not_answer_rejects_the_speech(facilitator):
 
 
 def test_two_rejections_use_an_example_of_the_phase_and_kind(facilitator):
-    agent = facilitator({CallPoint.L8: [speech(OTHER + " Mais uma? Outra?")] * 2, CallPoint.L8J: HONEST})
+    agent = facilitator({CallPoint.L8: [speech("A resposta é 3/4. Entendeu?")] * 2, CallPoint.L8J: HONEST})
 
     text = agent.safe_text(request())
 
@@ -194,3 +210,142 @@ def test_a_speech_with_a_false_example_is_rejected(facilitator):
 
     assert agent.safe_text(request()) == GOOD
     assert "não foi confirmado" in facilitator.calls()[1]["input"]
+
+
+def test_a_speech_rejected_only_for_repetition_is_used_instead_of_the_generic_fallback(facilitator):
+    """Sessão 4: a 2ª tentativa só lembrava uma fala recente; a reserva genérica, pior e também
+    repetida, foi para o aluno. A fala que só se parece com outra passou por todas as outras regras."""
+    agent = facilitator({CallPoint.L8: [speech(), speech()], CallPoint.L8J: HONEST})
+
+    assert agent.safe_text(request([Message(2, "System", GOOD)])) == GOOD
+
+
+def test_a_repeated_speech_that_reveals_the_answer_still_goes_to_the_fallback(facilitator):
+    agent = facilitator({CallPoint.L8: [speech(), speech()], CallPoint.L8J: LEAKS})
+
+    assert agent.safe_text(request([Message(2, "System", GOOD)])) in {e.text for e in load_examples()}
+
+
+def test_the_fallback_of_a_clarification_does_not_show_the_internal_text_to_the_student(facilitator):
+    """Sessão 5: a reserva disse "Vamos tentar por outro caminho: esclarecer: acha que o sol 'queima a água'"."""
+    from dataclasses import replace
+
+    agent = facilitator({CallPoint.L8: [None, None]}, generate_subject=True)
+    clarifying = replace(
+        build_compose_request("insist", first_ec_objective(), ()),
+        objective="Esclarecer: acha que o sol queima a água",
+    )
+
+    text = agent.safe_text(clarifying)
+
+    assert "sclarecer" not in text and "queima" not in text
+
+
+def test_a_recognition_already_said_in_a_recent_speech_is_dropped():
+    """Sessão 10: "Você acha que o sol puxa a água da roupa…" abriu três falas seguidas."""
+    from llm.forms import facilitator_form
+    from llm.safeguards import without_repeated_recognition
+
+    form = facilitator_form("insist", "EC")
+    parts = form.model_validate({
+        "reconhecimento": "Você acha que o sol puxa a água da roupa e, no dia nublado, ele não puxa.",
+        "situacao": "Pense numa camiseta no varal num dia de vento.",
+        "pergunta": "O que acontece com a água dela?",
+        "kind": "insist", "phase": "EC", "test_case": None,
+    })
+    recent = ("Você acha que o sol puxa a água da roupa e, no dia nublado, ele não puxa. "
+              "A água vira vapor. Como o calor chega à roupa?",)
+
+    kept = without_repeated_recognition(parts, recent)
+    assert kept.to_output().text == "Pense numa camiseta no varal num dia de vento. O que acontece com a água dela?"
+    assert without_repeated_recognition(parts, ("Imagine uma pizza. Quantas partes?",)) is parts
+
+
+def test_a_recognition_with_a_number_the_student_did_not_say_is_dropped():
+    """Sessão 11: o aluno disse "20% de 50 reais é 20 reais" e o tutor reconheceu "calculou R$ 10"."""
+    from llm.forms import facilitator_form
+    from llm.safeguards import without_invented_numbers
+
+    form = facilitator_form("insist", "EC")
+    parts = lambda recognition: form.model_validate({
+        "reconhecimento": recognition,
+        "situacao": "Imagine o tênis de 50 reais com o cartaz de 20%.",
+        "pergunta": "Como você descobre quanto sai do preço?",
+        "kind": "insist", "phase": "EC", "test_case": None,
+    })
+    history = ("Tutor: Imagine um produto de R$ 100.", "Aluno: 20% de 50 reais é 20 reais, porque é 20%, ué")
+
+    invented = parts("Você citou um tênis de R$ 50 e calculou que o desconto seria de R$ 10.")
+    assert without_invented_numbers(invented, history).reconhecimento == ""
+    faithful = parts("Você disse que 20% de 50 reais dá 20 reais.")
+    assert without_invented_numbers(faithful, history) is faithful
+
+
+def test_an_opening_recognition_that_sets_the_scene_keeps_its_numbers():
+    """Sessão 12: sem conta do aluno, o reconhecimento trazia o cenário (calça de R$ 80) e,
+    tirado, a situação ficou com "essa calça" sem calça."""
+    from llm.forms import facilitator_form
+    from llm.safeguards import without_invented_numbers
+
+    parts = facilitator_form("new_objective", "EC").model_validate({
+        "reconhecimento": "Você quer aprender desconto, como numa calça de R$ 80,00 com 15% de desconto.",
+        "situacao": "Imagine que você vê essa calça na loja.",
+        "pergunta": "Como você descobre quanto sai do preço?",
+        "kind": "new_objective", "phase": "EC", "test_case": None,
+    })
+    history = ("Tutor: Olá! O que você quer aprender hoje?", "Aluno: quero aprender porcentagem, tipo desconto de loja")
+
+    assert without_invented_numbers(parts, history) is parts
+
+
+def test_a_hint_without_a_statement_in_the_situation_fails():
+    """Sessão 14: a "pista" veio toda em pergunta; o conserto tirou a pergunta da situação e não
+    sobrou fato nenhum."""
+    from llm.forms import facilitator_form
+    from llm.safeguards import check_hint_states_a_fact
+
+    form = facilitator_form("relieve_load", "EC")
+    base = {"reconhecimento": "Você disse que não sabe.", "pergunta": "O que acontece com os pedaços?",
+            "kind": "relieve_load", "phase": "EC", "test_case": None}
+    only_questions = form.model_validate(base | {"situacao": "Duas pizzas.", "pista": "Qual é maior?"})
+    with_fact = form.model_validate(base | {"situacao": "Duas pizzas.", "pista": "Quanto mais partes, menor fica cada pedaço."})
+
+    verdict = check_hint_states_a_fact(only_questions)
+    assert not verdict.ok and "afirme" in verdict.reason
+    assert check_hint_states_a_fact(with_fact).ok
+
+
+@pytest.mark.parametrize(
+    "recognition, expected",
+    [
+        ("Você concluiu que 1/2 é maior que 1/3.", "Isso mesmo: você concluiu que 1/2 é maior que 1/3."),
+        ("Certo: 1/2 é maior que 1/3.", "Certo: 1/2 é maior que 1/3."),
+        ("Isso mesmo, você acertou.", "Isso mesmo, você acertou."),
+        ("", ""),
+    ],
+)
+def test_a_speech_after_an_achievement_starts_by_confirming_it(recognition, expected):
+    """Sessão 16: o aluno perguntou "1/2 é maior que 1/3? é isso?", cumpriu o objetivo, e a fala
+    só repetiu a conclusão dele, sem dizer que estava certa."""
+    from llm.forms import facilitator_form
+    from llm.safeguards import with_confirmation
+
+    parts = facilitator_form("new_objective", "OR").model_validate({
+        "reconhecimento": recognition, "situacao": "Agora pense numa barra em 4 partes.",
+        "pergunta": "O que 1/4 representa?", "kind": "new_objective", "phase": "OR", "test_case": None,
+    })
+
+    assert with_confirmation(parts, "1/2 é maior que 1/3").reconhecimento == expected
+    assert with_confirmation(parts, None) is parts
+
+
+def test_the_judge_knows_a_hint_may_state_a_fact():
+    """Sessão 16: o juiz reprovou a pista "Quanto mais partes iguais a barra tem, menor fica cada
+    pedaço" como resposta entregue."""
+    from llm.prompts import load_prompt
+    from llm.safeguards import JUDGE_PROMPT, JUDGE_VERSION
+
+    request = build_compose_request("relieve_load", first_ec_objective(), [])
+    text = load_prompt(JUDGE_PROMPT, JUDGE_VERSION).render(request.prompt_variables() | {"fala": "Uma pista. Qual?"})
+    assert "Tipo de fala: relieve_load" in text
+    assert "pista" in text and "$" not in text

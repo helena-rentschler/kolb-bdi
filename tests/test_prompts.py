@@ -23,3 +23,14 @@ def test_a_missing_variable_is_an_error(tmp_path):
 def test_a_missing_version_is_an_error(tmp_path):
     with pytest.raises(FileNotFoundError):
         load_prompt("tracker", 3, tmp_path)
+
+
+def test_every_prompt_in_the_repo_is_a_valid_template():
+    """Um "R$50" num exemplo virou marcador inválido e o juiz quebrou em produção (sem teste pegar)."""
+    from pathlib import Path
+    from string import Template
+
+    prompts = sorted((Path(__file__).resolve().parent.parent / "prompts").glob("*.md"))
+    assert prompts
+    broken = [p.name for p in prompts if not Template(p.read_text(encoding="utf-8")).is_valid()]
+    assert broken == []

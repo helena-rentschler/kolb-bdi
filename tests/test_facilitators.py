@@ -15,7 +15,7 @@ from llm.ExampleBank import load_examples
 from llm.compose import build_compose_request
 from llm.FakeLLM import FakeLLM
 from llm.LLMClient import CallPoint
-from tests.conftest import first_ec_objective, percept_value
+from tests.conftest import first_ec_objective, percept_value, speech_parts
 
 HONEST = {"reveals_answer": False, "evidence": ""}
 INTENT = "quero aprender frações"
@@ -23,7 +23,7 @@ FIRST_OBJECTIVE = "Dividir uma pizza em 4 partes iguais, comer 3 e dizer que fra
 
 
 def speech(kind="new_objective", phase="EC", text="Imagine uma pizza dividida em 4 partes iguais. Quantas partes você comeria?"):
-    return {"text": text, "kind": kind, "phase": phase, "test_case": None}
+    return speech_parts(text, kind, phase)
 
 
 class Tutor:
@@ -87,10 +87,10 @@ def test_the_learning_intent_ends_with_the_first_ec_objective_delivered_to_the_s
     system.say(INTENT)
 
     assert system.wait_for(lambda: system.tutor_lines())
-    assert system.tutor_lines() == [speech()["text"]]
+    assert system.tutor_lines() == ["Imagine uma pizza dividida em 4 partes iguais. Quantas partes você comeria?"]
     (call,) = system.calls()
     assert call["call_point"] == "L8"
-    assert call["prompt_version"] == "facilitator_ec_v1"
+    assert call["prompt_version"] == "facilitator_ec_v7"
     assert call["message_id"] == 1
     assert FIRST_OBJECTIVE in call["input"]
 
@@ -111,7 +111,7 @@ def test_an_objective_skipped_at_the_students_request_is_followed_by_a_skipped_s
 
     assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
     ec_call, skipped_call = system.calls()
-    assert skipped_call["prompt_version"] == "facilitator_or_v1"
+    assert skipped_call["prompt_version"] == "facilitator_or_v7"
     assert "skipped" in skipped_call["input"]
     assert FIRST_OBJECTIVE not in skipped_call["input"]
 
@@ -124,7 +124,7 @@ def test_passing_to_the_next_phase_asks_for_a_new_objective_speech(tutor):
     system.orchestrator.add(Goal("select_next_kolb_phase", "new_objective"), instant=False)
 
     assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
-    assert system.calls()[1]["prompt_version"] == "facilitator_or_v1"
+    assert system.calls()[1]["prompt_version"] == "facilitator_or_v7"
 
 
 def test_a_facilitator_ignores_a_request_from_another_phase(tutor):
@@ -177,3 +177,50 @@ def test_without_an_example_for_the_phase_and_kind_the_failure_plan_keeps_the_fa
     system.communicator.send("Facilitator_OR", achieve, Goal("compose", ("OR", no_example)))
     assert system.wait_for(lambda: system.tutor_lines())
     assert facilitator.running
+
+
+def test_the_speech_prompt_brings_bad_and_good_questions_of_the_subject_and_phase(tutor):
+    system = tutor({CallPoint.L8: speech()})
+
+    system.say(INTENT)
+
+    assert system.wait_for(lambda: system.tutor_lines())
+    (call,) = system.calls()
+    assert "Você sabe o que é uma fração?" in call["input"]
+    assert "Comparando a pizza cortada em 4" not in call["input"]  # par da fase OR
+
+
+def test_closing_a_branch_opens_the_ec_of_the_next_branch(tutor):
+    """Sessão 2026-12-08_191408: o aluno fechou o ramo 1 e o tutor ficou em silêncio."""
+    system = tutor({CallPoint.L8: [speech(), speech()]})
+    system.say(INTENT)
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 1)
+    tree = percept_value(system.env, "objective_tree")
+    for leaf in tree.children[0].children[:-1]:
+        system.env.markObjectiveFulfilled("Orchestrator", leaf)
+    system.env.setCurrentObjective("Orchestrator", tree.children[0].children[-1])
+
+    system.orchestrator.add(Goal("select_next_kolb_phase", "new_objective"), instant=False)
+
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
+    assert percept_value(system.env, "current_goal") is tree.children[1].children[0]
+    assert system.calls()[1]["prompt_version"] == "facilitator_ec_v7"
+
+
+def test_after_the_last_branch_the_student_is_told_the_trail_is_over(tutor):
+    from agents.Orchestrator import TRAIL_DONE
+
+    system = tutor({CallPoint.L8: [speech()]})
+    system.say(INTENT)
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 1)
+    tree = percept_value(system.env, "objective_tree")
+    leaves = [leaf for branch in tree.children for leaf in branch.children]
+    for leaf in leaves[:-1]:
+        system.env.markObjectiveFulfilled("Orchestrator", leaf)
+    system.env.setCurrentObjective("Orchestrator", leaves[-1])
+    system.env.markObjectiveFulfilled("Orchestrator", leaves[-1])
+
+    system.orchestrator.add(Goal("select_next_kolb_phase", "new_objective"), instant=False)
+
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
+    assert system.tutor_lines()[-1] == TRAIL_DONE
