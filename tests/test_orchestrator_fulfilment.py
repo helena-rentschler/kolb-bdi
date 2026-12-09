@@ -251,6 +251,33 @@ def test_the_second_off_topic_answer_without_a_lacuna_gets_a_confirmation_questi
     assert not first.children
 
 
+NEXT_PHASE = speech("new_objective", "OR", NEXT_SPEECH)
+REORIENT_AGAIN = speech("reorient", "EC", "Pense num bolo cortado em 6 pedaços iguais: como contaria quanto sobrou depois de comer 2?")
+
+
+def test_off_topic_answers_after_the_confirmation_skip_the_objective(tutor):
+    """Diagrama: fora do assunto de novo, sem como decompor (já confirmado), o objetivo é pulado."""
+    system = tutor(
+        {
+            CallPoint.L3: OFF_TOPIC,
+            CallPoint.L4: judgement(False),
+            CallPoint.L8: [speech(), REORIENT, CONFIRM, REORIENT_AGAIN, NEXT_PHASE],
+        }
+    )
+    system.say(INTENT)
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 1)
+    first = percept_value(system.env, "current_goal")
+
+    for lines, message in enumerate(("futebol", "videogame", "cinema", "praia"), start=2):
+        system.say(message)
+        assert system.wait_for(lambda: len(system.tutor_lines()) == lines)
+
+    assert first.status == "skipped"
+    assert percept_value(system.env, "current_goal") is not first
+    assert not first.children
+    assert system.tutor_lines()[-1] == NEXT_SPEECH
+
+
 def test_the_second_off_topic_answer_with_a_lacuna_decomposes_the_objective(tutor):
     system = tutor(
         {

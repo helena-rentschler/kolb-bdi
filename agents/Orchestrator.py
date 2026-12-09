@@ -425,7 +425,7 @@ class Orchestrator(Agent):
         No assunto: insistir, depois uma pista (do CA) e, no teto de tentativas, decompor pela
         lacuna. Fora do assunto: reorientar e, depois de OFFTOPIC_N seguidas, decompor pela lacuna
         do próprio objetivo. Sem lacuna, uma pergunta de confirmação (uma vez por objetivo); sem
-        como decompor (já decomposto, subobjetivo ou já confirmado), seguir em frente ou reorientar."""
+        como decompor (já decomposto, subobjetivo ou já confirmado), pular o objetivo."""
         missing = self.get(Belief("missing_part", Any), ck_src=False) is not None
         if self.answered_on_topic():
             if attempts >= MAX_ATTEMPTS_PER_OBJECTIVE:
@@ -437,7 +437,8 @@ class Orchestrator(Agent):
             else:
                 response = "insist"
         elif offtopic >= OFFTOPIC_N:
-            response = self.lacuna_response(lacuna(objective.targets), objective, "reorient", "reorient")
+            # Diagrama: sem como decompor, o objetivo é pulado (antes, reorientava sem fim).
+            response = self.lacuna_response(lacuna(objective.targets), objective, "skip", "reorient")
         else:
             response = "deepen" if missing else "reorient"
         self.rm(Belief("failure_response", Any))
@@ -540,10 +541,7 @@ class Orchestrator(Agent):
         [Belief("failure_response", "skip"), Belief("current_goal_id", Any, ENV_NAME)],
     )
     def move_on_after_attempts(self, src, fulfilled, current_id) -> None:
-        self.print(
-            f"{MAX_ATTEMPTS_PER_OBJECTIVE} tentativas sem cumprir o objetivo {current_id}, sem como decompor: "
-            "seguindo para a próxima fase."
-        )
+        self.print(f"Objetivo {current_id} sem cumprir e sem como decompor: seguindo para a próxima fase.")
         self.markObjectiveSkipped(current_id)
         self.add(Goal("select_next_kolb_phase", "new_objective"))
 
@@ -683,7 +681,7 @@ class Orchestrator(Agent):
         self.recordFulfilment(message_id, bool(judgement.fulfilled_ids))
         for objective_id in judgement.fulfilled_ids:
             self.markObjectiveFulfilled(objective_id)
-        self.add(Goal("reinforcements_judged", message_id))
+        self.add(Goal("reinforcements_judged", (message_id, bool(judgement.fulfilled_ids))))
 
     @staticmethod
     def is_open_reinforcement(objective) -> bool:
@@ -694,9 +692,26 @@ class Orchestrator(Agent):
         self.print(f"Mensagem {message_id} sem julgamento dos reforços: o LLM não devolveu uma saída válida.")
         self.add(Goal("request_reinforcement"), instant=False)
 
-    @pl(gain, Goal("reinforcements_judged", Any), Belief("current_goal", Any, ENV_NAME))
-    def continue_reinforcements(self, src, message_id, current) -> None:
-        # Os reforços cumpridos já foram encerrados: o próximo aberto é o próximo a trabalhar.
+    @pl(
+        gain,
+        Goal("reinforcements_judged", (Any, Any)),
+        [Belief("current_goal", Any, ENV_NAME), Belief("insistance_counter", Any, ENV_NAME)],
+    )
+    def continue_reinforcements(self, src, judged, current, insistance) -> None:
+        _, fulfilled_any = judged
+        if not fulfilled_any:
+            # Diagrama: a resposta não cumpriu nenhum reforço. Insiste na mesma fase até o limiar;
+            # depois, o reforço é pulado e a sessão segue para o próximo (antes, repetia sem fim).
+            if insistance < INSISTANCE_THRESHOLD:
+                self.incrementInsistance()
+                self.add(Goal("request_reinforcement"), instant=False)
+                return
+            self.print(f"Reforço {current.id} sem cumprir depois de {insistance + 1} respostas: pulando.")
+            self.markObjectiveSkipped(current.id)
+        self.move_to_next_reinforcement(current)
+
+    def move_to_next_reinforcement(self, current) -> None:
+        # Os reforços cumpridos ou pulados já foram encerrados: o próximo aberto é o próximo a trabalhar.
         pending = [c for c in current.parent.children if self.is_open_reinforcement(c)]
         if pending:
             self.setCurrentObjective(pending[0])
@@ -706,8 +721,8 @@ class Orchestrator(Agent):
             self.returnToParentObjective()
             self.add(Goal("request_speech", "new_objective"), instant=False)
 
-    @pl(failure, Goal("reinforcements_judged", Any))
-    def reinforcements_not_continued(self, src, message_id) -> None:
+    @pl(failure, Goal("reinforcements_judged", (Any, Any)))
+    def reinforcements_not_continued(self, src, judged) -> None:
         self.print("Não foi possível voltar ao objetivo pai depois dos reforços.")
 
     # Select next Kolb Phase

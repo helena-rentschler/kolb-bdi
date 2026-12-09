@@ -12,6 +12,9 @@ LAST_REINFORCE = speech("reinforce", "CA", "Como você explicaria o que o 3 e o 
 BACK_TO_PARENT_TEXT = "Voltando à pizza: que fração você comeu?"
 BACK_TO_PARENT = speech("new_objective", "EC", BACK_TO_PARENT_TEXT)
 AGAIN = speech("reinforce", "EC", "Tente de novo com a pizza inteira. Em quantas partes ela foi dividida?")
+AGAIN_CA = speech("reinforce", "CA", "Pense no bolo cortado em 6 pedaços iguais. Como você explicaria o que o 6 conta?")
+ONCE_MORE_CA = speech("reinforce", "CA", "Uma barra de chocolate tem 5 quadradinhos. O que cada número de 2/5 diz sobre ela?")
+ONCE_MORE = speech("reinforce", "EC", "Agora uma laranja em gomos: se ela tem 10 gomos e você come 4, como diria quanto comeu?")
 
 MESSAGE = "A pizza tem 4 partes iguais e eu comi 3 delas"
 
@@ -170,3 +173,40 @@ def test_an_invalid_l5_output_leaves_the_reinforcements_open(tutor, tmp_path):
     assert system.wait_for(lambda: len(l_calls(system, "L5")) >= 1)
     assert all(c.is_open for c in parent.children)
     assert system.orchestrator.running
+
+
+def test_a_reinforcement_not_fulfilled_after_the_threshold_is_skipped_for_the_next_one(tutor, tmp_path):
+    """Diagrama: sem reforço cumprido, insiste até INSISTANCE_THRESHOLD; depois, próxima fase."""
+    system, parent, (ec, or_, ca) = start_reinforcing(
+        tutor, tmp_path, speeches=[AGAIN, ONCE_MORE, NEXT_REINFORCE]
+    )
+    first, second, third = parent.children
+
+    answer(system, [ec, or_, ca], [], 4)
+    assert percept_value(system.env, "current_goal") is first
+    assert percept_value(system.env, "insistance_counter") == 1
+    answer(system, [ec, or_, ca], [], 5)
+    assert percept_value(system.env, "current_goal") is first
+    assert percept_value(system.env, "insistance_counter") == 2
+
+    answer(system, [ec, or_, ca], [], 6)
+
+    assert first.status == "skipped"
+    assert percept_value(system.env, "current_goal") is second
+    assert percept_value(system.env, "insistance_counter") == 0
+    last = system.calls()[-1]
+    assert last["prompt_version"] == "facilitator_or_v7" and "reinforce" in last["input"]
+
+
+def test_skipping_the_last_reinforcement_returns_to_the_parent(tutor, tmp_path):
+    system, parent, (ec, or_, ca) = start_reinforcing(
+        tutor, tmp_path, speeches=[LAST_REINFORCE, AGAIN_CA, ONCE_MORE_CA, BACK_TO_PARENT]
+    )
+    answer(system, [ec, or_, ca], [ec, or_], 4)
+
+    for lines in (5, 6, 7):
+        answer(system, [ca], [], lines)
+
+    assert parent.children[2].status == "skipped"
+    assert percept_value(system.env, "current_goal") is parent
+    assert system.tutor_lines()[-1] == BACK_TO_PARENT_TEXT
