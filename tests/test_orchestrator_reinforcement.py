@@ -4,12 +4,13 @@ from llm.LLMClient import CallPoint
 from llm.prompts import PROMPTS_DIR
 from tests.conftest import percept_value
 from tests.test_facilitators import INTENT, speech, tutor  # noqa: F401 (fixture)
-from tests.test_orchestrator_decomposition import REINFORCE, know
+from tests.test_orchestrator_decomposition import HINT, REINFORCE, STALLED, know, know_relation, stall
 from tests.test_orchestrator_fulfilment import INSIST, interpretation, judgement
 
 NEXT_REINFORCE = speech("reinforce", "OR", "O que você nota na pizza dividida?")
 LAST_REINFORCE = speech("reinforce", "CA", "Como você explicaria o que o 3 e o 4 contam?")
-BACK_TO_PARENT = speech("new_objective", "EC", "Voltando à pizza: que fração você comeu?")
+BACK_TO_PARENT_TEXT = "Voltando à pizza: que fração você comeu?"
+BACK_TO_PARENT = speech("new_objective", "EC", BACK_TO_PARENT_TEXT)
 AGAIN = speech("reinforce", "EC", "Tente de novo com a pizza inteira. Em quantas partes ela foi dividida?")
 
 MESSAGE = "A pizza tem 4 partes iguais e eu comi 3 delas"
@@ -23,7 +24,7 @@ def fulfilment(open_ids, fulfilled, quote=MESSAGE):
 
 
 def start_reinforcing(tutor, tmp_path, *, speeches):
-    """Duas respostas travadas decompõem o objetivo em reforços EC, OR e CA."""
+    """Três respostas travadas (insistir, pista do CA) decompõem o objetivo em reforços EC, OR e CA."""
     prompts = tmp_path / "prompts"
     shutil.copytree(PROMPTS_DIR, prompts)
     (prompts / "lacuna_phases_v1.md").write_text("$lacuna $mensagem", encoding="utf-8")
@@ -34,7 +35,7 @@ def start_reinforcing(tutor, tmp_path, *, speeches):
             CallPoint.L4: judgement(False),
             CallPoint.L5: [],
             CallPoint.L6: {"phases": ["EC", "OR", "CA"]},
-            CallPoint.L8: [speech(), INSIST, REINFORCE, *speeches],
+            CallPoint.L8: [speech(), INSIST, HINT, REINFORCE, *speeches],
         }
     )
     system.llm.prompts_dir = prompts
@@ -42,17 +43,18 @@ def start_reinforcing(tutor, tmp_path, *, speeches):
     assert system.wait_for(lambda: len(system.tutor_lines()) == 1)
     parent = percept_value(system.env, "current_goal")
     know(system, "c2", mastery=0.1, confidence=0.9)
-    system.say("Comi 3 pedaços")
-    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
-    system.say("Comi 3 pedaços de novo")
-    assert system.wait_for(lambda: len(system.tutor_lines()) == 3)
+    # Três evidências dão confiança a c3 e r1: dominados, ficam fora da lacuna, que é só c2.
+    know(system, "c3", mastery=0.9, confidence=0.9)
+    know_relation(system, "r1", mastery=0.9, confidence=0.9)
+    stall(system)
     return system, parent, [c.id for c in parent.children]
 
 
 def answer(system, ids, fulfilled, lines):
     system.llm._responses[CallPoint.L5].append(fulfilment(ids, fulfilled))
     system.say(MESSAGE)
-    assert system.wait_for(lambda: len(system.tutor_lines()) == lines)
+    # `lines` conta a partir da sessão do main, que decompunha uma fala antes (sem a pista do CA).
+    assert system.wait_for(lambda: len(system.tutor_lines()) == lines + 1)
 
 
 def l_calls(system, point):
@@ -87,7 +89,7 @@ def test_each_fulfilled_reinforcement_closes_and_the_session_moves_to_the_next_o
     assert percept_value(system.env, "current_goal") is second
     assert percept_value(system.env, "current_goal_kind") == "reinforcement"
     last = system.calls()[-1]
-    assert last["prompt_version"] == "facilitator_or_v1" and "reinforce" in last["input"]
+    assert last["prompt_version"] == "facilitator_or_v7" and "reinforce" in last["input"]
 
     answer(system, [or_, ca], [or_], 5)
 
@@ -95,7 +97,7 @@ def test_each_fulfilled_reinforcement_closes_and_the_session_moves_to_the_next_o
     assert percept_value(system.env, "current_goal") is third
     l5_second = l_calls(system, "L5")[1]
     assert ec not in l5_second["input"] and ca in l5_second["input"]
-    assert system.calls()[-1]["prompt_version"] == "facilitator_ca_v1"
+    assert system.calls()[-1]["prompt_version"] == "facilitator_ca_v7"
 
 
 def test_the_last_fulfilled_reinforcement_closes_the_gap_and_returns_to_the_parent(tutor, tmp_path):
@@ -116,9 +118,9 @@ def test_the_last_fulfilled_reinforcement_closes_the_gap_and_returns_to_the_pare
     assert parent.kolb_phase == "EC"
     assert percept_value(system.env, "insistance_counter") == 0
     assert percept_value(system.env, "offtopic_counter") == 0
-    assert system.tutor_lines()[-1] == BACK_TO_PARENT["text"]
+    assert system.tutor_lines()[-1] == BACK_TO_PARENT_TEXT
     last = system.calls()[-1]
-    assert last["prompt_version"] == "facilitator_ec_v1" and "new_objective" in last["input"]
+    assert last["prompt_version"] == "facilitator_ec_v7" and "new_objective" in last["input"]
 
 
 def test_one_message_can_fulfil_several_reinforcements_at_once(tutor, tmp_path):
@@ -142,7 +144,7 @@ def test_one_message_that_fulfils_all_the_reinforcements_returns_to_the_parent(t
 
     assert all(c.status == "fulfilled" for c in parent.children)
     assert percept_value(system.env, "current_goal") is parent
-    assert system.tutor_lines()[-1] == BACK_TO_PARENT["text"]
+    assert system.tutor_lines()[-1] == BACK_TO_PARENT_TEXT
 
 
 def test_an_answer_that_fulfils_none_keeps_the_reinforcement_and_asks_again(tutor, tmp_path):
