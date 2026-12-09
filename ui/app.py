@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,11 +15,16 @@ from typing import Any
 
 from nicegui import app, ui
 
+from llm.call_log import DEFAULT_LOG_PATH
+from llm.config import LLM_MODEL
 from llm.OllamaClient import OllamaClient
 
+from .debug_page import build_debug_page
 from .graph_view import graph_from_knowledge
 from .session import ChatLine, Summary, TutorSession
-from .trail import Trail, trail_from_tree
+from .recorder import start_recording
+from .trace import AgentNotes, CallLogReader, end_of, install_agent_notes
+from .trail import PHASE_NAMES, trail_chart, trail_from_tree
 
 POLL_SECONDS = 0.5
 RESPONSE_TIMEOUT = float(os.environ.get("TUTOR_RESPONSE_TIMEOUT", "90"))
@@ -37,6 +43,8 @@ HOST = "127.0.0.1"
 """Só a máquina de quem testa: um aluno por vez."""
 
 session: TutorSession | None = None
+debug_source: tuple[int, AgentNotes] | None = None
+"""Onde o log de chamadas estava quando a sessão abriu e as notas dos agentes, para /debug."""
 
 _NOT_DRAWN = object()
 """Trilha ou grafo ainda não desenhados nesta aba (None já é um desenho: o vazio)."""
@@ -48,8 +56,18 @@ class _PageState:
     waiting_after_id: int | None = None
     """Maior id de mensagem visto ao enviar; só fala do tutor depois dele encerra a espera."""
     thinking: ui.chat_message | None = None
+    thinking_clock: ui.label | None = None
     trail: Any = _NOT_DRAWN
     graph: Any = _NOT_DRAWN
+
+
+def thinking_time(seconds: float) -> str:
+    """O tempo de espera do tutor em segundos inteiros, e em minutos a partir de 1 min."""
+    total = int(seconds)
+    if total < 60:
+        return f"{total} s"
+    minutes, rest = divmod(total, 60)
+    return f"{minutes} min {rest} s" if rest else f"{minutes} min"
 
 
 def ends_wait(line: ChatLine, waiting_after_id: int | None) -> bool:
@@ -73,8 +91,18 @@ def index() -> None:
 
     with root:
         with ui.row().classes("top"):
-            trail_box = ui.column().classes("trail")
+            ui.label("Tutor").classes("app-title")
             exit_button = ui.button("Sair").props("flat no-caps dense").classes("exit-button")
+        with ui.expansion("Sua trilha", value=True).classes("card trail-menu"):
+            with ui.row().classes("cycle-legend"):
+                ui.label("Ciclo de Kolb:").classes("muted")
+                for index, (phase, name) in enumerate(PHASE_NAMES.items()):
+                    if index:
+                        ui.label("→").classes("muted")
+                    ui.label(phase).classes(f"phase-chip phase-{phase}").tooltip(name)
+            trail_empty = ui.label(EMPTY_TRAIL).classes("placeholder")
+            trail_view = ui.echart({}).classes("trail-chart")
+            trail_view.visible = False
         with ui.row().classes("body"):
             with ui.column().classes("card chat"):
                 with ui.scroll_area().classes("chat-scroll") as scroll:
@@ -87,13 +115,11 @@ def index() -> None:
                         "send-button"
                     )
             with ui.column().classes("side"):
-                with ui.column().classes("card graph-card"):
-                    ui.label("O que você está aprendendo").classes("card-title")
+                with ui.expansion("O que você está aprendendo", value=True).classes("card side-menu"):
                     graph_empty = ui.label(EMPTY_GRAPH).classes("placeholder")
                     chart = ui.echart({}).classes("graph-chart")
                     chart.visible = False
-                with ui.column().classes("card sim-card"):
-                    ui.label("Simulação").classes("card-title")
+                with ui.expansion("Simulação", value=False).classes("card side-menu"):
                     ui.label("Em breve").classes("placeholder")
 
     shown: set[int] = set()
@@ -105,10 +131,11 @@ def index() -> None:
         for element in (box, send_button):
             element.enable() if enabled else element.disable()
 
-    def add_bubble(text: str, from_student: bool) -> None:
+    def add_bubble(text: str, from_student: bool, stamp: str | None = None) -> None:
+        # O aluno fica à direita (sent), como em um app de mensagens.
         with chat_list:
             ui.chat_message(
-                text=text, name=None if from_student else "Tutor", sent=not from_student
+                text=text, name=None if from_student else "Tutor", sent=from_student, stamp=stamp
             ).classes("msg student" if from_student else "msg tutor")
         scroll.scroll_to(percent=1.0)
 
@@ -116,6 +143,7 @@ def index() -> None:
         if state.thinking is not None:
             state.thinking.delete()
             state.thinking = None
+            state.thinking_clock = None
         state.waiting_since = None
         state.waiting_after_id = None
 
@@ -127,10 +155,13 @@ def index() -> None:
         sent_here.append(text)
         add_bubble(text, from_student=True)
         with chat_list:
-            with ui.chat_message(name="Tutor", sent=True).classes("msg tutor") as thinking:
-                ui.spinner("dots", size="md")
+            with ui.chat_message(name="Tutor", sent=False).classes("msg tutor") as thinking:
+                with ui.row().classes("thinking"):
+                    ui.spinner("dots", size="md")
+                    clock = ui.label("pensando… 0 s").classes("thinking-clock")
         scroll.scroll_to(percent=1.0)
         state.thinking = thinking
+        state.thinking_clock = clock
         state.waiting_since = time.monotonic()
         state.waiting_after_id = max(shown, default=-1)
         set_input(False)
@@ -156,14 +187,19 @@ def index() -> None:
             if line.from_student and sent_here and sent_here[0] == line.text:
                 sent_here.pop(0)
                 continue
+            stamp = None
             if ends_wait(line, state.waiting_after_id):
+                if state.waiting_since is not None:
+                    stamp = f"pensou por {thinking_time(time.monotonic() - state.waiting_since)}"
                 tutor_spoke = True
                 stop_waiting()
-            add_bubble(line.text, line.from_student)
+            add_bubble(line.text, line.from_student, stamp)
         if tutor_spoke:
             set_input(True)
 
         waiting_since = state.waiting_since
+        if waiting_since is not None and state.thinking_clock is not None:
+            state.thinking_clock.text = f"pensando… {thinking_time(time.monotonic() - waiting_since)}"
         if waiting_since is not None and time.monotonic() - waiting_since > RESPONSE_TIMEOUT:
             stop_waiting()
             with chat_list:
@@ -174,12 +210,17 @@ def index() -> None:
         # Árvore e grafo são vivos: se o MASPY os mudar no meio da leitura,
         # pula o desenho e o próximo tick tenta de novo.
         try:
-            trail = trail_from_tree(snapshot.tree, snapshot.current_goal_id)
+            trail = trail_chart(trail_from_tree(snapshot.tree, snapshot.current_goal_id))
         except RuntimeError:
             trail = state.trail
         if trail != state.trail:
             state.trail = trail
-            _draw_trail(trail_box, trail)
+            trail_empty.visible = trail is None
+            trail_view.visible = trail is not None
+            if trail is not None:
+                trail_view.options.clear()
+                trail_view.options.update(trail)
+                trail_view.update()
 
         try:
             options = graph_from_knowledge(
@@ -217,40 +258,6 @@ def index() -> None:
     session.ui_started()
 
 
-def _draw_trail(container: ui.column, trail: Trail | None) -> None:
-    container.clear()
-    with container:
-        if trail is None:
-            ui.label(EMPTY_TRAIL).classes("muted")
-            return
-        ui.label(trail.parent).classes("trail-parent")
-        with ui.row().classes("trail-row"):
-            for index, pill in enumerate(trail.pills):
-                if index:
-                    ui.label("→").classes("trail-arrow")
-                with ui.column().classes("trail-slot"):
-                    _draw_pill(pill)
-                    for branch in _branches(pill):
-                        _draw_pill(branch, branch=True)
-
-
-def _branches(pill):
-    for branch in pill.branches:
-        yield branch
-        yield from _branches(branch)
-
-
-def _draw_pill(pill, branch: bool = False) -> None:
-    mark = {"fulfilled": "✓ ", "skipped": "↷ "}.get(pill.status, "")
-    text = f"↳ {pill.kind_name}: {pill.text}" if branch and pill.kind_name else pill.text
-    classes = f"pill phase-{pill.phase} status-{pill.status}"
-    if pill.current:
-        classes += " current"
-    if branch:
-        classes += " branch"
-    ui.label(mark + text).classes(classes).tooltip(pill.phase_name)
-
-
 def _end_screen(summary: Summary) -> None:
     def objectives(n: int) -> str:
         return f"{n} objetivo" if n == 1 else f"{n} objetivos"
@@ -264,16 +271,47 @@ def _end_screen(summary: Summary) -> None:
         ui.label("Pode fechar esta aba.").classes("muted")
 
 
+@ui.page("/debug")
+def debug() -> None:
+    ui.add_head_html(FONT)
+    ui.add_css(CSS)
+    ui.page_title("Tutor · por dentro")
+    start_offset, notes = debug_source
+    build_debug_page(DEFAULT_LOG_PATH, start_offset, notes)
+
+
+def _run_info() -> dict:
+    """O que identifica a execução gravada: modelo, flags e commit."""
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=5
+        ).stdout.strip() or None
+    except OSError:
+        commit = None
+    flags = ("TUTOR_LLM_SUBJECT", "TUTOR_LLM_THINK", "TUTOR_LLM_MODEL", "TUTOR_RESPONSE_TIMEOUT")
+    return {
+        "inicio": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "modelo": LLM_MODEL,
+        "commit": commit,
+        "flags": {name: os.environ.get(name) for name in flags},
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Interface do aluno do tutor Kolb-BDI.")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--no-browser", action="store_true", help="não abre o navegador")
     args = parser.parse_args()
 
-    global session
+    global session, debug_source
+    debug_source = (end_of(DEFAULT_LOG_PATH), install_agent_notes())
     session = TutorSession(OllamaClient())
+    stop_recording = start_recording(
+        session.snapshot, CallLogReader(DEFAULT_LOG_PATH, debug_source[0]), debug_source[1], _run_info()
+    )
     session.start()
     app.on_shutdown(session.stop)
+    app.on_shutdown(stop_recording.set)
     ui.run(title="Tutor", host=HOST, port=args.port, reload=False, show=not args.no_browser)
 
 
