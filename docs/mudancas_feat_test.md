@@ -75,3 +75,15 @@ Testes da `main` foram ajustados para refletir estes pontos, de propósito:
 Além disso, a `main` chamava o prompt do L5 sem que o arquivo existisse. Ele foi criado: `prompts/reinforcement_fulfilment_v1.md`.
 
 **Não coberto pelos testes:** os testes usam um LLM falso. Os itens 1 e 3 ainda precisam ser vistos numa sessão com o qwen3.
+
+## Depois do merge da PR #25 (2026-12-09)
+
+- **Backend Groq e testes de prompt** (PR #25): `LLM_BACKEND=groq` e `tests_prompts/` (ver `docs/groq_e_testes.md`).
+- **L6 na v2** (`prompts/lacuna_phases_v2.md`): escolhe as fases pelo tipo de lacuna, em vez de quase sempre as 4.
+- **Reforço sem cumprir segue o diagrama:** sem reforço cumprido, insiste até `INSISTANCE_THRESHOLD`; depois, o reforço é pulado e a sessão vai para o próximo, ou volta ao pai (`continue_reinforcements`). Antes repetia o mesmo reforço sem fim.
+- **Fora do assunto sem como decompor:** o objetivo é pulado, como no diagrama, em vez de reorientar sem fim (`note_failure_response`).
+- Diagrama ("Atividade") atualizado: aprofundar (`deepen`), desvio cumprido julga a origem, conferência da fala no Facilitator (regras + L8J) e escolha L4/L5 pelo tipo do objetivo.
+
+## Melhorias futuras
+
+1. **Rever equívocos antigos quando o objetivo muda.** O diagrama manda, depois de "Update Current Objective", conferir os equívocos ativos e abrir esclarecimento se forem relevantes para o novo objetivo ("Check Old Misconceptions"). O código só olha o equívoco da mensagem atual (`clarifiable_misconception` exige `m.messages[-1].id == message_id`).
