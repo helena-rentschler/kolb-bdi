@@ -28,7 +28,8 @@ def models(tmp_path, *, student=STUDENT_TURNS, tutor=None):
         tutor
         or {
             CallPoint.L3: [tracker_output(misconceptions=True), tracker_output(), tracker_output()],
-            CallPoint.L4: [judgement(True, "3/4"), judgement(True, "3/4")],
+            # A resposta que cumpre o esclarecimento é julgada também na origem: aqui, não cumpre.
+            CallPoint.L4: [judgement(True, "3/4"), judgement(False), judgement(True, "3/4")],
             CallPoint.L8J: {"reveals_answer": False, "evidence": ""},
             CallPoint.L8: [
                 speech(),
@@ -68,7 +69,8 @@ def test_the_session_stops_at_the_turn_limit(tmp_path):
 
 def test_the_session_ends_when_the_tutor_does_not_reply(tmp_path):
     tutor_llm, student_llm, _ = models(
-        tmp_path, tutor={CallPoint.L3: tracker_output(), CallPoint.L8: [speech()]}
+        # Sem L4 o tutor ainda insiste (fala do banco); o silêncio vem de uma pergunta sem L7.
+        tmp_path, tutor={CallPoint.L3: tracker_output("Question"), CallPoint.L8: [speech()]}
     )
 
     result = run_session(PROFILE, tutor_llm=tutor_llm, student_llm=student_llm, max_turns=3, reply_timeout=1)
@@ -95,14 +97,14 @@ def test_the_report_comes_from_the_jsonl_log(tmp_path):
     assert report["turns_to_objective"] == 3
     assert report["calls"]["SIM"]["calls"] == 3
     assert report["calls"]["L3"]["calls"] == 3
-    assert report["calls"]["L4"]["calls"] == 2
+    assert report["calls"]["L4"]["calls"] == 3  # o desvio cumprido também julga a origem
     assert report["calls"]["L8"]["calls"] == 4
     assert report["calls"]["L8J"]["calls"] == 4
     assert report["calls_per_turn"][1] == ["L3", "L8", "L8J"]
     assert all(row["failed"] == 0 for row in report["calls"].values())
     markdown = render_markdown(report)
     assert "Turnos até o equívoco ser resolvido: 2" in markdown
-    assert "| L4 | 2 |" in markdown
+    assert "| L4 | 3 |" in markdown
 
 
 def test_the_report_counts_goals_not_reached_and_writes_the_files(tmp_path):

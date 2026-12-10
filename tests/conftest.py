@@ -35,3 +35,22 @@ def first_ec_objective():
     env.loadKnowledgeGraph("Tracker", load_mock("fracoes", "knowledge_graph"))
     env.loadObjectiveTree("Orchestrator", load_mock("fracoes", "objective_tree"))
     return env.selectFirstObjective("Orchestrator")
+
+
+def speech_parts(text, kind, phase, test_case=None):
+    """A resposta do L8 em partes: a última frase vira a pergunta e o resto, a situação."""
+    from llm.forms import split_sentences
+
+    *before, question = split_sentences(text)
+    if kind == "relieve_load":
+        # A pista tem campo próprio: a frase antes da pergunta é o fato.
+        *before, hint = before or [""]
+        return speech_parts(" ".join([*before, question]), "free", phase, test_case) | {"kind": kind, "pista": hint}
+    return {
+        "reconhecimento": "",
+        "situacao": " ".join(before),
+        "pergunta": question,
+        "kind": kind,
+        "phase": phase,
+        "test_case": test_case,
+    }

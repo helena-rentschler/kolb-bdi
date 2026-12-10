@@ -15,6 +15,7 @@ EXAMPLES_PATH = Path(__file__).resolve().parent.parent / "data" / "exemplos" / "
 KINDS = (
     "new_objective",
     "insist",
+    "deepen",
     "reorient",
     "confirm",
     "clarify",
@@ -36,6 +37,17 @@ class Example:
     phase: KolbPhase
     kind: str
     text: str
+
+
+NEUTRAL_EXAMPLES_PATH = EXAMPLES_PATH.with_name("intervencoes_neutras.json")
+
+
+def load_neutral_examples(path: Path = NEUTRAL_EXAMPLES_PATH) -> list[Example]:
+    """Uma fala sem assunto por `kind`, valendo para todas as fases (assunto gerado pelo LLM)."""
+    texts = json.loads(Path(path).read_text(encoding="utf-8"))
+    if set(texts) != set(KINDS):
+        raise ValueError(f"As falas neutras precisam cobrir os kinds {KINDS}.")
+    return [Example(phase, kind, text) for kind, text in texts.items() for phase in KOLB_PHASES]
 
 
 def load_examples(path: Path = EXAMPLES_PATH) -> list[Example]:

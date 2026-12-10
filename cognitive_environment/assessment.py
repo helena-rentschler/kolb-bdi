@@ -1,10 +1,13 @@
 """Relevância para o objetivo, Lacuna e carga cognitiva: números calculados pelo código, sem LLM."""
+import re
+import unicodedata
 from collections.abc import Iterable
 
 from .KnowledgeGraph import Concept, Relation
 from .constants import (
     CONFIDENCE_MIN,
     INSISTANCE_THRESHOLD,
+    DOUBT_LOAD,
     LOAD_ALPHA,
     OFFTOPIC_N,
     RELEVANCE_CONFIDENCE_FLOOR,
@@ -51,6 +54,33 @@ def is_off_topic(relevance: float) -> bool:
     return relevance < RELEVANCE_LIMIAR
 
 
+_FILLER_WORDS = frozenset(
+    "que qual quais quem como onde quando porque por para com sem uma uns umas dos das nos nas "
+    "pelo pela isso isto esse essa este esta aquilo nao sim mais menos muito pouco ser sao era "
+    "foi tem ter vai voce eu ele ela gente acho sei qualquer melhor".split()
+)
+_STEM = 5
+"""Letras comparadas por palavra: "fração" e "frações", "dividir" e "dividiu" contam como a mesma."""
+
+
+def _content_words(text: str) -> set[str]:
+    folded = unicodedata.normalize("NFKD", text.casefold())
+    plain = "".join(char for char in folded if not unicodedata.combining(char))
+    return {
+        word[:_STEM]
+        for word in re.findall(r"\w+", plain)
+        if word not in _FILLER_WORDS and (len(word) >= 3 or any(c.isdigit() for c in word))
+    }
+
+
+def quote_touches_objective(quote: str, objective_text: str) -> bool:
+    """O trecho citado pelo juiz divide alguma palavra de conteúdo (ou número) com o objetivo.
+
+    O juiz (L4) às vezes cita a mensagem inteira mesmo fora do assunto ("qual o melhor time de
+    futebol?"); só um trecho que toca o objetivo mantém a resposta no assunto."""
+    return bool(_content_words(quote) & _content_words(objective_text))
+
+
 def lacuna(targets: Iterable[Target]) -> tuple[Target, ...]:
     """Os alvos de menor Domínio entre os que têm Confiança suficiente.
 
@@ -94,9 +124,11 @@ def behavior_load(
     return sum(signals) / len(signals)
 
 
-def cognitive_load(text_load: float, behavior: float) -> float:
-    """Carga final: α × texto + (1 − α) × comportamento."""
-    return LOAD_ALPHA * text_load + (1 - LOAD_ALPHA) * behavior
+def cognitive_load(text_load: float, behavior: float, *, doubt: bool = False) -> float:
+    """Carga final: α × texto + (1 − α) × comportamento. Uma dúvida clara leva a carga a pelo
+    menos DOUBT_LOAD: sozinha ela marca um item de seis e não passaria do limiar."""
+    load = LOAD_ALPHA * text_load + (1 - LOAD_ALPHA) * behavior
+    return max(load, DOUBT_LOAD) if doubt else load
 
 
 def most_relevant_misconception(candidates, objective_targets: Iterable[Target]):

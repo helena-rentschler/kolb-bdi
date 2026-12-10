@@ -84,7 +84,7 @@ def test_first_objective_is_the_first_open_leaf_of_the_ec_branch(env):
     assert first is tree.children[0].children[0]
 
 
-def test_next_kolb_phase_moves_to_the_next_open_sibling_and_fails_at_the_end(env):
+def test_next_kolb_phase_moves_to_the_next_open_sibling(env):
     from cognitive_environment.mock_data import load_mock
     env.loadKnowledgeGraph("Tracker", load_mock("fracoes", "knowledge_graph"))
     tree = env.loadObjectiveTree("Orchestrator", load_mock("fracoes", "objective_tree"))
@@ -93,6 +93,26 @@ def test_next_kolb_phase_moves_to_the_next_open_sibling_and_fails_at_the_end(env
 
     for expected in ec_branch[1:]:
         assert env.selectNextKolbPhase("Orchestrator") is expected
+
+
+def test_after_the_last_phase_of_a_branch_comes_the_first_leaf_of_the_next_branch(env):
+    """Sessão 2026-12-08_191408: o aluno fechou o ramo 1 e o tutor ficou em silêncio."""
+    tree = _loaded_tree(env)
+    first_branch, second_branch = tree.children[0], tree.children[1]
+    for leaf in first_branch.children:
+        env.setCurrentObjective("Orchestrator", leaf)
+        env.markObjectiveFulfilled("Orchestrator", leaf)
+
+    assert env.selectNextKolbPhase("Orchestrator") is second_branch.children[0]
+    assert first_branch.status == "fulfilled"
+
+
+def test_after_the_last_branch_there_is_no_next_phase(env):
+    tree = _loaded_tree(env)
+    leaves = [leaf for branch in tree.children for leaf in branch.children]
+    for leaf in leaves:
+        env.setCurrentObjective("Orchestrator", leaf)
+        env.markObjectiveFulfilled("Orchestrator", leaf)
 
     with pytest.raises(ActionFailed):
         env.selectNextKolbPhase("Orchestrator")
@@ -185,3 +205,20 @@ def test_returning_from_a_clarification_goes_back_to_the_open_parent(env, denomi
     assert percept_value(env, "current_goal_kind") == "normal"
     with pytest.raises(ActionFailed):
         env.returnToParentObjective("Orchestrator")
+
+
+def test_after_the_last_reinforcement_the_session_returns_to_the_objective_it_came_from(env):
+    tree = _loaded_tree(env)
+    leaf = tree.children[0].children[0]
+    first, second = (
+        env.createObjective("Orchestrator", f"reforço {phase}", phase, parent=leaf,
+                            target_concepts=leaf.target_concepts, target_relations=[], kind="reinforcement")
+        for phase in ("EC", "CA")
+    )
+    env.setCurrentObjective("Orchestrator", first)
+    env.markObjectiveFulfilled("Orchestrator", first)
+
+    assert env.selectNextKolbPhase("Orchestrator") is second
+    env.markObjectiveFulfilled("Orchestrator", second)
+    assert env.selectNextKolbPhase("Orchestrator") is leaf
+    assert leaf.status == "open"

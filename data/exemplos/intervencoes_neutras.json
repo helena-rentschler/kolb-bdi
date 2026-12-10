@@ -1,0 +1,12 @@
+{
+  "new_objective": "Vamos para esta parte: $objetivo. Pense numa situação assim, do seu dia a dia. Como você faria isso?",
+  "insist": "Vamos tentar por outro caminho: $objetivo. Pense num caso pequeno e concreto. Como você faria nesse caso?",
+  "deepen": "Você começou bem com o que trouxe. Agora falta $foco. Como você faria essa parte?",
+  "reorient": "Entendi o que você disse. Vamos voltar para esta parte: $objetivo. Por onde você começaria?",
+  "confirm": "Quero entender melhor o seu raciocínio. Pode me contar, passo a passo, como você chegou a isso?",
+  "clarify": "Vamos olhar com calma essa ideia. Pense num caso bem simples em que ela aparece. O que acontece nesse caso?",
+  "relieve_load": "Vamos devagar, uma coisa de cada vez. A parte agora é: $objetivo. Qual seria o primeiro passo?",
+  "reinforce": "Vamos praticar mais um pouco com um caso parecido. Pense em outro exemplo do seu dia a dia. Como você explicaria esse exemplo?",
+  "skipped": "Tudo bem, vamos seguir para a próxima parte: $objetivo. Pense numa situação assim. Como você faria isso?",
+  "free": "Boa pergunta. Antes de eu responder, pense no que você já sabe sobre isso. O que você imagina que seja?"
+}

@@ -1,6 +1,8 @@
 import time
 
 import pytest
+
+from cognitive_environment.constants import COGNITIVE_LOAD_LIMIAR, DOUBT_LOAD
 from maspy import Admin, Belief
 
 from agents.Communicator import Communicator
@@ -138,6 +140,22 @@ def test_a_new_misconception_is_created_and_lowers_mastery(env, session):
     assert len(percept_value(env, "evidences")) == 1
 
 
+@pytest.mark.parametrize("message_type", ["Request_example", "Request_help"])
+def test_a_request_does_not_create_a_misconception(env, session, message_type):
+    """Sessão real: "pode explicar com um exemplo? tipo 10% de 100" virou equívoco e o tutor
+    respondeu duas vezes (esclarecimento + resposta livre), ficando um turno atrasado."""
+    communicator = start_session(env, session, {CallPoint.L3: interpretation(
+        [hit("new", "10% de 100", description="O aluno não consegue aplicar porcentagem")],
+        message_type=message_type,
+    )})
+
+    say(env, communicator, "pode explicar com um exemplo? tipo 10% de 100", 2)
+    wait_for(lambda: percept_value(env, "evidences"))
+    time.sleep(0.3)
+
+    assert percept_value(env, "misconceptions") == []
+
+
 def test_an_active_misconception_that_reappears_gets_the_new_message(env, session):
     responses = [
         interpretation([hit("new", "somei os de cima e os de baixo")]),
@@ -171,13 +189,16 @@ def test_confidence_never_goes_down(env, session):
     assert concept(env, "c8").confidence == after_first
 
 
-def test_an_invalid_interpretation_leaves_the_environment_untouched(env, session):
+def test_an_invalid_interpretation_records_a_bare_answer_and_nothing_else(env, session):
+    """Sem interpretação, a mensagem vira resposta sem conceitos, para o juiz avaliar e o tutor responder."""
     communicator = start_session(env, session, {CallPoint.L3: "isto não é JSON"})
 
     say(env, communicator, "Somei 1/2 com 1/2 e deu 1.", 2)
-    time.sleep(0.5)
+    wait_for(lambda: percept_value(env, "evidences"))
 
-    assert percept_value(env, "evidences") == []
+    (evidence,) = percept_value(env, "evidences")
+    assert evidence.type == MessageType.ANSWER
+    assert not evidence.target_concepts and not evidence.target_relations
     assert percept_value(env, "misconceptions") == []
 
 
@@ -186,15 +207,30 @@ def profile_after(env, attribute, profile="cognitive_profile"):
 
 
 def test_text_load_alone_is_the_share_of_marked_items_weighted_by_alpha(env, session):
-    load = checklist("c") | {"c1": item(True, "não entendi"), "c2": item(True, "tô perdido")}
+    load = checklist("c") | {"c2": item(True, "desisto"), "c6": item(True, "e as")}
     communicator = start_session(
         env, session, {CallPoint.L3: interpretation(load_signals=load)}
     )
 
-    say(env, communicator, "Não entendi nada, tô perdido com essas frações.", 2)
+    say(env, communicator, "Ah, desisto, e as frações...", 2)
     wait_for(lambda: profile_after(env, "cognitive_load") > 0)
 
     assert profile_after(env, "cognitive_load") == pytest.approx(LOAD_ALPHA * 2 / 6)
+
+
+def test_a_clear_doubt_raises_the_load_above_the_limiar(env, session):
+    """Dúvida clara ("não entendi", "o que é...?"): o CA precisa explicar logo, então a carga
+    vai a DOUBT_LOAD mesmo com um único item marcado."""
+    load = checklist("c") | {"c1": item(True, "não entendi")}
+    communicator = start_session(
+        env, session, {CallPoint.L3: interpretation(load_signals=load)}
+    )
+
+    say(env, communicator, "Não entendi o que é isso de fração.", 2)
+    wait_for(lambda: profile_after(env, "cognitive_load") > 0)
+
+    assert profile_after(env, "cognitive_load") == pytest.approx(DOUBT_LOAD)
+    assert DOUBT_LOAD >= COGNITIVE_LOAD_LIMIAR
 
 
 def test_behavior_load_alone_comes_from_counters_and_help_requests(env, session):

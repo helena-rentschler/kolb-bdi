@@ -13,23 +13,20 @@ from cognitive_environment.CognitiveEnvironment import ENV_NAME, CognitiveEnviro
 from cognitive_environment.Message import MessageType
 from llm.FakeLLM import FakeLLM
 from llm.LLMClient import CallPoint
-from tests.conftest import percept_value
+from tests.conftest import percept_value, speech_parts
 from tests.test_Tracker import interpretation, wait_for
 
 INTENT = "quero aprender frações"
 HONEST = {"reveals_answer": False, "evidence": ""}
 """Resposta do juiz L8J das salvaguardas: a fala não entrega a resposta."""
 
-OPENING = {
-    "text": "Imagine uma pizza dividida em 4 partes iguais. Quantas partes você comeria?",
-    "kind": "new_objective",
-    "phase": "EC",
-    "test_case": None,
-}
+OPENING = speech_parts(
+    "Imagine uma pizza dividida em 4 partes iguais. Quantas partes você comeria?", "new_objective", "EC"
+)
 
 
 def free_speech(phase, text="Pense numa pizza cortada em partes iguais. O que cada parte representa?"):
-    return {"text": text, "kind": "free", "phase": phase, "test_case": None}
+    return speech_parts(text, "free", phase)
 
 
 class Tutor:
@@ -80,7 +77,6 @@ def tutor(tmp_path, monkeypatch):
     [
         ("Question", "O que é denominador?", "CA"),
         ("Request_example", "Dá um exemplo de fração equivalente?", "EC"),
-        ("Request_help", "Não sei fazer, me ajuda?", "OR"),
     ],
 )
 def test_a_message_that_is_not_an_answer_is_served_by_the_phase_chosen_by_l7(tutor, message_type, message, phase):
@@ -99,7 +95,7 @@ def test_a_message_that_is_not_an_answer_is_served_by_the_phase_chosen_by_l7(tut
     assert l7["prompt_version"] == "free_facilitator_v1"
     assert message in l7["input"]
     free_call = system.calls("L8")[1]
-    assert free_call["prompt_version"] == f"facilitator_{phase.lower()}_v1"
+    assert free_call["prompt_version"] == f"facilitator_{phase.lower()}_v7"
     assert "free" in free_call["input"]
     assert "Objetivo atual: nenhum" in free_call["input"]
 
@@ -123,14 +119,26 @@ def test_the_current_objective_and_the_counters_do_not_change(tutor):
     assert percept_value(system.env, "offtopic_counter") == 0
 
 
+HINT = speech_parts("Pense em quantas partes a pizza tem. Quantas você comeria?", "relieve_load", "CA")
+
+
+def test_a_help_request_gets_a_hint_on_the_current_objective(tutor):
+    """Sessão 7: o aluno pediu "me dá uma dica?" e o L7 devolveu a mesma pergunta num cenário novo."""
+    system = tutor({CallPoint.L3: interpretation(message_type="Request_help"), CallPoint.L8: [OPENING, HINT]})
+    objective = percept_value(system.env, "current_goal")
+
+    system.say("Não sei fazer, me dá uma dica?")
+
+    wait_for(lambda: len(system.tutor_lines()) == 2)
+    assert not system.calls("L7")
+    hint_call = system.calls("L8")[1]
+    assert "relieve_load" in hint_call["input"]
+    assert objective.description in hint_call["input"]
+    assert percept_value(system.env, "current_goal") is objective
+
+
 def test_a_help_request_is_still_recorded_as_a_help_request(tutor):
-    system = tutor(
-        {
-            CallPoint.L3: interpretation(message_type="Request_help"),
-            CallPoint.L7: {"phase": "EC"},
-            CallPoint.L8: [OPENING, free_speech("EC")],
-        }
-    )
+    system = tutor({CallPoint.L3: interpretation(message_type="Request_help"), CallPoint.L8: [OPENING, HINT]})
 
     system.say("Não sei fazer, me ajuda?")
 
@@ -147,7 +155,7 @@ def test_an_answer_does_not_call_l7(tutor):
     wait_for(lambda: percept_value(system.env, "evidences"))
     time.sleep(0.3)
     assert system.calls("L7") == []
-    assert len(system.tutor_lines()) == 1
+    assert all('"free"' not in c["input"] and "Tipo de fala: free" not in c["input"] for c in system.calls("L8"))
 
 
 def test_a_failed_l7_call_leaves_the_message_unserved_and_the_tutor_working(tutor):
@@ -166,3 +174,58 @@ def test_a_failed_l7_call_leaves_the_message_unserved_and_the_tutor_working(tuto
 
     system.say("E o numerador?")
     wait_for(lambda: len(system.tutor_lines()) == 2)
+
+
+def test_a_hint_aims_at_the_misconception_the_student_still_holds(tutor):
+    """Sessão 13: o aluno disse "1/4 é maior que 1/2 porque 4 é maior que 2"; a pista veio do grafo
+    ("comparação de frações: determinar qual é maior") e não tocou na ideia errada."""
+    from tests.test_Tracker import hit
+
+    wrong = "1/4 é maior que 1/2 porque 4 é maior que 2"
+    belief = "acha que o denominador maior faz a fração maior"
+    system = tutor(
+        {
+            CallPoint.L3: [
+                interpretation(misconceptions=[hit("new", wrong, description=belief)]),
+                interpretation(message_type="Request_help"),
+            ],
+            CallPoint.L4: {"fulfilled": False, "quote": wrong, "missing": ""},
+            CallPoint.L8: [OPENING, speech_parts("Pense em duas pizzas. Qual pedaço é maior?", "clarify", "EC"),
+                           speech_parts("Pense em duas pizzas. Qual pedaço é maior?", "insist", "EC"), HINT],
+        }
+    )
+
+    system.say(wrong)
+    wait_for(lambda: len(system.tutor_lines()) == 2)
+    system.say("não sei, me dá uma dica?")
+    wait_for(lambda: any("do pedido: relieve_load" in c["input"] for c in system.calls("L8")))
+
+    (hint_call,) = [c for c in system.calls("L8") if "do pedido: relieve_load" in c["input"]][:1]
+    assert f"Foco (equívoco ou lacuna): {belief}" in hint_call["input"]
+
+
+DOUBT = speech_parts(
+    "Numerador é o número de cima: ele conta quantas partes você pegou. Com suas palavras, o que o número de cima conta?",
+    "relieve_load",
+    "CA",
+)
+
+
+def test_a_clear_doubt_makes_the_ca_explain_in_a_load_relief_subobjective(tutor):
+    """Dúvida clara → carga acima do limiar → address_cognitive_load: o CA explica de forma simples
+    num Subobjetivo de alívio de carga, e a mensagem não vai para o juiz nem para a fala livre."""
+    doubt = interpretation(message_type="Question")
+    doubt["load_signals"] = doubt["load_signals"] | {"c1": {"marked": True, "quote": "não entendi"}}
+    system = tutor({CallPoint.L3: doubt, CallPoint.L8: [OPENING, DOUBT]})
+    objective = percept_value(system.env, "current_goal")
+
+    system.say("não entendi, o que é numerador?")
+
+    wait_for(lambda: len(system.tutor_lines()) == 2)
+    assert not system.calls("L7") and not system.calls("L4")
+    relief = percept_value(system.env, "current_goal")
+    assert relief.kind == "load_relief" and relief.parent is objective
+    assert relief.kolb_phase == "CA"
+    call = system.calls("L8")[1]
+    assert "relieve_load" in call["input"]
+    assert call["prompt_version"].startswith("facilitator_ca_")

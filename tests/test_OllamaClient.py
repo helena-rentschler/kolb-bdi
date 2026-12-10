@@ -70,6 +70,7 @@ def test_it_asks_ollama_for_the_form_as_a_json_schema(server, client_for):
         "format": Fulfilment.model_json_schema(),
         "think": False,
         "stream": False,
+        "keep_alive": "30m",
     }
 
 
@@ -112,3 +113,23 @@ def test_server_failures_become_llm_errors_after_retrying(server, client_for, re
         ask(client_for())
 
     assert len(server.requests) == 2
+
+
+def test_with_always_think_the_reasoning_goes_to_the_call_log(server, client_for, tmp_path):
+    server.reply = json.dumps(
+        {"message": {"role": "assistant", "content": '{"fulfilled": true}', "thinking": "O aluno somou."}}
+    ).encode()
+
+    assert ask(client_for(always_think=True)) == Fulfilment(fulfilled=True)
+
+    ((_, body),) = server.requests
+    assert body["think"] is True
+    (record,) = map(json.loads, (tmp_path / "calls.jsonl").read_text(encoding="utf-8").splitlines())
+    assert record["thinking"] == "O aluno somou."
+
+
+def test_without_reasoning_the_call_log_has_no_thinking_field(server, client_for, tmp_path):
+    ask(client_for())
+
+    (record,) = map(json.loads, (tmp_path / "calls.jsonl").read_text(encoding="utf-8").splitlines())
+    assert "thinking" not in record

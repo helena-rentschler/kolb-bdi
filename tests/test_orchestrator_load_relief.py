@@ -57,7 +57,7 @@ def test_a_load_above_the_limit_creates_a_ca_relief_subobjective_under_the_curre
     assert parent.status == "open"
     assert all(c["call_point"] != "L4" for c in system.calls())
     l8 = system.calls()[-1]
-    assert l8["prompt_version"] == "facilitator_ca_v1"
+    assert l8["prompt_version"] == "facilitator_ca_v7"
     assert "relieve_load" in l8["input"]
 
 
@@ -83,6 +83,8 @@ def test_fulfilling_the_relief_subobjective_returns_to_the_parent_objective(tuto
     system = start(
         tutor,
         tracker=[overloaded(), calm()],
+        # A resposta cumpre o alívio e é julgada também na origem, que ela não cumpre.
+        judgements=[judgement(True, "Comi 3 fatias de 4"), judgement(False)],
         speeches=[speech(), speech("relieve_load", "CA", RELIEF_SPEECH), speech("new_objective", "EC", BACK_SPEECH)],
     )
     parent = percept_value(system.env, "current_goal")
@@ -123,22 +125,22 @@ def test_a_high_load_inside_the_relief_does_not_create_another_one(tutor):
         tutor,
         tracker=overloaded(),
         judgements=judgement(False),
-        speeches=[speech(), speech("relieve_load", "CA", RELIEF_SPEECH), speech("confirm", "CA", "Mais um passo: qual é o 4?")],
+        speeches=[speech(), speech("relieve_load", "CA", RELIEF_SPEECH), speech("insist", "CA", "Mais um passo: qual é o 4?")],
     )
     parent = percept_value(system.env, "current_goal")
     strain(system)
     system.say("não entendi nada")
     assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
     relief = percept_value(system.env, "current_goal")
-    strain(system)
 
+    # A dúvida clara já põe a carga acima do limiar (DOUBT_LOAD), sem forçar os contadores.
     system.say("continuo sem entender, não entendi")
 
     assert system.wait_for(lambda: len(system.tutor_lines()) == 3)
     assert parent.children == (relief,)
     assert relief.children == ()
     assert percept_value(system.env, "current_goal") is relief
-    assert "confirm" in system.calls()[-1]["input"]
+    assert "insist" in system.calls()[-1]["input"]
 
 
 def test_without_room_for_a_relief_subobjective_the_answer_is_judged_normally(tutor):
@@ -146,14 +148,13 @@ def test_without_room_for_a_relief_subobjective_the_answer_is_judged_normally(tu
         tutor,
         tracker=overloaded(),
         judgements=judgement(False),
-        speeches=[speech(), speech("confirm", "EC", "Pense de novo na pizza. Que fração foi comida?")],
+        speeches=[speech(), speech("insist", "EC", "Pense de novo na pizza. Que fração foi comida?")],
     )
     parent = percept_value(system.env, "current_goal")
     for phase in ("EC", "OR", "CA", "EA"):
         parent.add_subobjective(
             "passo", phase, target_concepts=parent.target_concepts, target_relations=[]
         )
-    strain(system)
 
     system.say("não entendi nada")
 

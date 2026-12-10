@@ -95,8 +95,8 @@ A trilha é só leitura: clicar num objetivo não muda o objetivo atual.
 ### Chat (esquerda)
 
 - Abre com a mensagem de boas-vindas que o Communicator grava no ambiente. O campo fica desabilitado até ela chegar.
-- Como no esboço do grupo, a fala do tutor fica à direita, em balão colorido, e a do aluno à esquerda, em cinza. Mensagens de papel `System` aparecem como do tutor.
-- Enter envia, Shift+Enter quebra a linha. A mensagem do aluno aparece na hora; o campo fica desabilitado e três pontinhos ("o tutor está pensando") aparecem até chegar uma mensagem nova do tutor.
+- Como num app de mensagens, a fala do aluno fica à direita, em cinza, e a do tutor à esquerda, em balão colorido. Mensagens de papel `System` aparecem como do tutor.
+- Enter envia, Shift+Enter quebra a linha. A mensagem do aluno aparece na hora; o campo fica desabilitado e três pontinhos com o tempo correndo ("pensando… 12 s") aparecem até chegar uma mensagem nova do tutor. Essa fala sai com "pensou por X s" embaixo.
 - Se nenhuma resposta chegar em 90 s, os pontinhos viram um aviso e o campo volta a ser liberado. O tempo é configurável (variável de ambiente `TUTOR_RESPONSE_TIMEOUT`, em segundos), porque o LLM local pode ser lento.
 - Texto simples. Markdown fica para quando os Facilitators produzirem algo que precise dele.
 
