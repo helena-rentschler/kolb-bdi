@@ -383,6 +383,23 @@ def test_an_answer_the_judge_quotes_is_on_topic_even_without_tagged_concepts(tut
     assert "insist" in system.calls()[-1]["input"]
 
 
+def test_a_quote_that_shares_nothing_with_the_objective_does_not_keep_the_answer_on_topic(tutor):
+    """Roteiro de 10/12: o juiz citou "qual o melhor time de futebol?" inteiro como trecho mais
+    próximo do objetivo, e o tutor insistiu e deu pista em vez de reorientar."""
+    system = start_session(
+        tutor,
+        tracker=OFF_TOPIC | {"concept_ids": []},
+        judgements={"fulfilled": False, "quote": "qual o melhor time de futebol?", "missing": ""},
+        speeches=[speech(), REORIENT],
+    )
+
+    system.say("qual o melhor time de futebol?")
+
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 2)
+    assert percept_value(system.env, "offtopic_counter") == 1
+    assert "reorient" in system.calls()[-1]["input"]
+
+
 def test_when_the_judge_fails_the_tutor_still_answers_by_insisting(tutor):
     """Sessão real: o juiz quebrou (prompt inválido) e o aluno ficou sem resposta."""
     system = start_session(tutor, judgements=[None, None], speeches=[speech(), INSIST])

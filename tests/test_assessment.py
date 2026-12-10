@@ -2,6 +2,7 @@ import pytest
 
 from cognitive_environment.KnowledgeGraph import Concept
 from cognitive_environment.assessment import (
+    quote_touches_objective,
     behavior_load,
     cognitive_load,
     is_off_topic,
@@ -102,3 +103,18 @@ def test_a_clear_doubt_puts_the_load_at_least_at_the_doubt_load():
 
     assert cognitive_load(1 / 6, 0.0, doubt=True) == pytest.approx(DOUBT_LOAD)
     assert cognitive_load(1.0, 1.0, doubt=True) == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize(
+    "quote, objective, touches",
+    [
+        ("qual o melhor time de futebol?", "Formular o que o numerador e o denominador significam", False),
+        ("20% de 50 nao eh 20?", "Ver uma camiseta de 50 reais com 20% de desconto e dizer quanto custa", True),
+        ("Comi 3 pedaços", "Dividir uma pizza em 4 partes iguais, comer 3 e dizer que fração foi comida", True),
+        ("o que é denominador?", "Formular o que o numerador e o denominador significam", True),
+        ("as frações", "Comparar frações com o mesmo denominador", True),
+        ("hoje está chovendo", "Dividir uma pizza em 4 partes iguais", False),
+    ],
+)
+def test_a_quote_touches_the_objective_only_through_a_content_word_or_number(quote, objective, touches):
+    assert quote_touches_objective(quote, objective) is touches

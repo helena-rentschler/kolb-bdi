@@ -6,6 +6,7 @@ from cognitive_environment.assessment import (
     is_off_topic,
     lacuna,
     most_relevant_misconception,
+    quote_touches_objective,
     relevance_to_objective,
 )
 from cognitive_environment.CognitiveEnvironment import ENV_NAME
@@ -403,13 +404,15 @@ class Orchestrator(Agent):
         """Guarda como crença se a resposta estava no assunto: a relevância é cálculo do código.
 
         Um trecho citado pelo juiz como o mais próximo do objetivo mantém a resposta no assunto,
-        mesmo quando o L3 não marcou conceito (antes, "20% de 50 nao eh 20?" virava "reorientar")."""
+        mesmo quando o L3 não marcou conceito (antes, "20% de 50 nao eh 20?" virava "reorientar"),
+        mas só se o trecho tocar o objetivo: o juiz também cita "qual o melhor time de futebol?"."""
         evidence = next(e for e in evidences if e.message.id == message_id)
         relevance = relevance_to_objective(
             (*evidence.target_concepts, *evidence.target_relations), objective.targets
         )
         self.rm(Belief("answer_topic", Any))
-        topic = "off_topic" if is_off_topic(relevance) and not quote.strip() else "on_topic"
+        quoted = quote.strip() and quote_touches_objective(quote, what_to_show(objective))
+        topic = "off_topic" if is_off_topic(relevance) and not quoted else "on_topic"
         self.add(Belief("answer_topic", topic, adds_event=False))
 
     def note_missing_part(self, missing: str) -> None:

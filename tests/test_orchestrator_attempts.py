@@ -101,8 +101,8 @@ def test_without_a_lacuna_the_tutor_asks_a_confirmation_question_once_and_then_m
     se o aluno ainda não cumpre e a lacuna segue vazia, o objetivo é pulado."""
     system = tutor({
         CallPoint.L3: interpretation() | {"concept_ids": [], "relation_ids": []},
-        # O juiz cita um trecho: a resposta está no assunto mesmo sem conceito marcado.
-        CallPoint.L4: [{"fulfilled": False, "quote": "Comi", "missing": ""}] * 4,
+        # O juiz cita um trecho que toca o objetivo: a resposta está no assunto mesmo sem conceito marcado.
+        CallPoint.L4: [{"fulfilled": False, "quote": "pizza", "missing": ""}] * 4,
         CallPoint.L8: [speech(), *TRIES,
                        speech("confirm", "EC", "Antes de seguir: se a pizza tem 8 fatias e você come 3, o que sobra?"),
                        speech("new_objective", "OR", NEXT_SPEECH)],
@@ -111,7 +111,9 @@ def test_without_a_lacuna_the_tutor_asks_a_confirmation_question_once_and_then_m
     assert system.wait_for(lambda: len(system.tutor_lines()) == 1)
     first = percept_value(system.env, "current_goal")
 
-    exhaust(system)
+    for turn, answer in enumerate(("Comi 3 pedaços da pizza", "Comi uns pedaços da pizza", "Comi pizza"), start=2):
+        system.say(answer)
+        assert system.wait_for(lambda: len(system.tutor_lines()) == turn)
     assert "Tipo de fala: confirm" in system.calls()[-1]["input"]
     assert percept_value(system.env, "current_goal") is first
 
