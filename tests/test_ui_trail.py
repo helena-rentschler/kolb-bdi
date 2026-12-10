@@ -1,6 +1,6 @@
 from cognitive_environment.mock_data import load_mock
 from tests.conftest import percept_value
-from ui.trail import PHASE_COLORS, trail_from_tree
+from ui.trail import LABEL_GAP, PHASE_COLORS, WIDTH, trail_from_tree
 
 
 def tree(env):
@@ -158,6 +158,53 @@ def test_a_session_subobjective_hangs_below_the_phase_it_came_from(fracoes):
     assert ("parent", objective.id, sub.id) in {(l["kind"], l["source"], l["target"]) for l in links}
     assert nodes[sub.id]["y"] > nodes[objective.id]["y"]
     assert "esclarecimento" in nodes[sub.id]["name"]
+
+
+def _clarify(env, objective, description):
+    message = env.createMessage("Communicator", "acho que é 4/3", "User")
+    misconception = env.createMisconception(
+        "Tracker",
+        {"description": description, "importance": 0.8, "messages": [message.id], "target_concepts": ["c2"]},
+    )
+    return env.createObjective(
+        "Orchestrator", f"Esclarecer: {description}", objective.kolb_phase,
+        parent=objective, target_concepts=objective.target_concepts, target_relations=[],
+        kind="clarification", misconception=misconception,
+    )
+
+
+def test_subobjectives_of_different_phases_do_not_overlap(fracoes):
+    """Teste 3 do roteiro: o equívoco repetido no OR abriu outro esclarecimento, e os dois
+    (um sob o EC, outro sob o OR) caíam no mesmo ponto da linha, com os rótulos sobrepostos."""
+    ec, or_, *_ = tree(fracoes).children[0].children
+    first = _clarify(fracoes, ec, "acha que o número de pedaços vai em cima")
+    second = _clarify(fracoes, or_, "acha que o número de pedaços vai em cima")
+
+    nodes, _ = _chart(fracoes)
+
+    a, b = nodes[first.id], nodes[second.id]
+    assert a["y"] == b["y"]
+    assert b["x"] - a["x"] >= LABEL_GAP
+    # Cada um fica perto do seu pai, não espalhado pela linha inteira.
+    assert abs(a["x"] - nodes[ec.id]["x"]) < abs(a["x"] - nodes[or_.id]["x"])
+    assert abs(b["x"] - nodes[or_.id]["x"]) < abs(b["x"] - nodes[ec.id]["x"])
+
+
+def test_many_subobjectives_in_one_row_stay_inside_the_chart_without_overlapping(fracoes):
+    leaves = tree(fracoes).children[0].children
+    subs = [
+        fracoes.createObjective("Orchestrator", f"reforço {phase}", phase, parent=leaf,
+                                target_concepts=leaf.target_concepts, target_relations=[], kind="reinforcement")
+        for leaf in leaves[:2]
+        for phase in ("EC", "OR", "CA")
+    ]
+
+    nodes, _ = _chart(fracoes)
+
+    xs = [nodes[sub.id]["x"] for sub in subs]
+    assert xs == sorted(xs)
+    assert all(b - a >= LABEL_GAP - 1e-9 for a, b in zip(xs, xs[1:]))
+    assert 0 <= xs[0] and xs[-1] <= WIDTH
 
 
 def test_reinforcement_subobjectives_are_linked_as_their_own_kolb_cycle(fracoes):

@@ -100,7 +100,8 @@ LINK_COLOR = "#CFCBC0"
 ROW_HEIGHT = 100
 WIDTH = 1000.0
 """Largura do gráfico (unidades do próprio gráfico; o echarts ajusta à tela)."""
-"""Distância vertical entre os níveis (unidades do próprio gráfico)."""
+LABEL_GAP = 160.0
+"""Distância mínima entre dois nós da mesma linha de subobjetivos, para os rótulos não se sobreporem."""
 
 
 def trail_chart(trail: Trail | None) -> dict[str, Any] | None:
@@ -149,19 +150,65 @@ def trail_chart(trail: Trail | None) -> dict[str, Any] | None:
 
 
 def _add_children(parent: Node, nodes: list, links: list, *, left: float, right: float, row: int) -> None:
+    """As fases do ramo aberto ocupam a largura toda; os subobjetivos vão nas linhas de baixo."""
     children = parent.children
     step = (right - left) / len(children)
+    placed = []
     for index, child in enumerate(children):
         x = left + step * (index + 0.5)
         nodes.append(_graph_node(child, x, row * ROW_HEIGHT))
+        placed.append((child, x))
+    _link_children(parent, links)
+    _add_rows(placed, nodes, links, row=row + 1)
+
+
+def _add_rows(parents: list[tuple[Node, float]], nodes: list, links: list, *, row: int) -> None:
+    """Uma linha por nível: todos os filhos dos nós de cima, juntos, cada um perto do seu pai.
+
+    Cada fase espalhava os seus subobjetivos pela linha inteira sem olhar as outras: um
+    esclarecimento sob o EC e outro sob o OR caíam no mesmo ponto, com os rótulos um sobre o outro.
+    """
+    children = [
+        (child, x + (index - (len(parent.children) - 1) / 2) * LABEL_GAP)
+        for parent, x in parents
+        for index, child in enumerate(parent.children)
+    ]
+    if not children:
+        return
+    xs = _spread([x for _, x in children])
+    placed = []
+    for (child, _), x in zip(children, xs):
+        nodes.append(_graph_node(child, x, row * ROW_HEIGHT))
+        placed.append((child, x))
+    for parent, _ in parents:
+        _link_children(parent, links)
+    _add_rows(placed, nodes, links, row=row + 1)
+
+
+def _spread(wanted: list[float]) -> list[float]:
+    """As posições pedidas, em ordem, a pelo menos LABEL_GAP uma da outra e dentro do gráfico.
+
+    Se não cabem nem assim, a linha é dividida por igual (os rótulos encostam, mas não se cobrem).
+    """
+    if (len(wanted) - 1) * LABEL_GAP > WIDTH:
+        step = WIDTH / len(wanted)
+        return [step * (index + 0.5) for index in range(len(wanted))]
+    xs = [max(wanted[0], 0.0)]
+    for x in wanted[1:]:
+        xs.append(max(x, xs[-1] + LABEL_GAP))
+    # Passou da borda direita: puxa de volta para a esquerda, mantendo a distância.
+    xs[-1] = min(xs[-1], WIDTH)
+    for index in range(len(xs) - 2, -1, -1):
+        xs[index] = min(xs[index], xs[index + 1] - LABEL_GAP)
+    return xs
+
+
+def _link_children(parent: Node, links: list) -> None:
+    for child in parent.children:
         links.append(_parent_link(parent.id, child.id))
-        if child.children:
-            # Só o ramo atual está aberto e quase sempre um objetivo dele tem subobjetivos: a
-            # linha de baixo usa a largura inteira, senão os rótulos se sobrepõem.
-            _add_children(child, nodes, links, left=0.0, right=WIDTH, row=row + 1)
     # As fases da árvore e as de um reforço formam cada uma o seu ciclo; o esclarecimento não.
     for kind in (None, KIND_NAMES["reinforcement"]):
-        cycle = [child for child in children if child.kind_name == kind]
+        cycle = [child for child in parent.children if child.kind_name == kind]
         links.extend(_cycle_links(cycle))
 
 
