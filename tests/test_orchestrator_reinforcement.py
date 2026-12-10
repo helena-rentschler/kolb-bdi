@@ -1,5 +1,7 @@
 import shutil
 
+from maspy import Belief
+
 from llm.LLMClient import CallPoint
 from llm.prompts import PROMPTS_DIR
 from tests.conftest import percept_value
@@ -210,3 +212,34 @@ def test_skipping_the_last_reinforcement_returns_to_the_parent(tutor, tmp_path):
     assert parent.children[2].status == "skipped"
     assert percept_value(system.env, "current_goal") is parent
     assert system.tutor_lines()[-1] == BACK_TO_PARENT_TEXT
+
+
+SKIPPED_REINFORCE = speech("skipped", "OR", "Tudo bem. O que você nota na pizza dividida?")
+SKIPPED_BACK_TEXT = "Tudo bem, voltando à pizza: que fração você comeu?"
+
+
+def test_a_reinforcement_skipped_by_the_student_moves_to_the_next_one(tutor, tmp_path):
+    system, parent, _ = start_reinforcing(tutor, tmp_path, speeches=[SKIPPED_REINFORCE])
+    first, second, _ = parent.children
+
+    system.communicator.add(Belief("Finish_requested"))
+
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 5)
+    assert first.status == "skipped"
+    assert percept_value(system.env, "current_goal") is second
+    assert "skipped" in system.calls()[-1]["input"]
+
+
+def test_skipping_the_last_open_reinforcement_returns_to_the_parent(tutor, tmp_path):
+    system, parent, (ec, or_, ca) = start_reinforcing(
+        tutor, tmp_path, speeches=[LAST_REINFORCE, speech("skipped", "EC", SKIPPED_BACK_TEXT)]
+    )
+    answer(system, [ec, or_, ca], [ec, or_], 4)
+
+    system.communicator.add(Belief("Finish_requested"))
+
+    assert system.wait_for(lambda: len(system.tutor_lines()) == 6)
+    assert parent.children[2].status == "skipped"
+    assert parent.is_open
+    assert percept_value(system.env, "current_goal") is parent
+    assert system.tutor_lines()[-1] == SKIPPED_BACK_TEXT

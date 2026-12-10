@@ -96,6 +96,10 @@ class TutorSession:
     def send(self, text: str) -> None:
         self.communicator.add(Belief("Message_received", text))
 
+    def skip(self) -> None:
+        """Pula o Objetivo atual. Sem Objetivo atual, o Orchestrator ignora o pedido."""
+        self.communicator.add(Belief("Finish_requested"))
+
     def _value(self, name: str, default: Any = None) -> Any:
         percept = self.env.get(Percept(name), ck_values=False)
         return default if percept is None else percept.values

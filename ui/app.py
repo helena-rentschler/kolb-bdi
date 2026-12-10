@@ -37,6 +37,8 @@ FONT = (
 EMPTY_TRAIL = "Sua trilha aparece quando você disser o que quer aprender."
 EMPTY_GRAPH = "O mapa do que você está aprendendo aparece aqui."
 LATE_REPLY = "O tutor está demorando para responder. Você pode escrever de novo."
+SKIP_HINT = "Pular este objetivo e seguir para o próximo"
+SKIPPED_NOTE = "Você pulou este objetivo."
 
 HOST = "127.0.0.1"
 """Só a máquina de quem testa: um aluno por vez."""
@@ -54,6 +56,7 @@ class _PageState:
     waiting_since: float | None = None
     waiting_after_id: int | None = None
     """Maior id de mensagem visto ao enviar; só fala do tutor depois dele encerra a espera."""
+    input_enabled: bool = False
     thinking: ui.chat_message | None = None
     thinking_clock: ui.label | None = None
     trail: Any = _NOT_DRAWN
@@ -74,6 +77,11 @@ def ends_wait(line: ChatLine, waiting_after_id: int | None) -> bool:
     if line.from_student:
         return False
     return waiting_after_id is None or line.id > waiting_after_id
+
+
+def can_skip(input_enabled: bool, current_goal_id: str | None) -> bool:
+    """Pular só vale com o campo livre e um Objetivo atual (sem ele o pedido é ignorado)."""
+    return input_enabled and current_goal_id is not None
 
 
 @ui.page("/")
@@ -110,6 +118,9 @@ def index() -> None:
                     box = ui.textarea(placeholder="Escreva aqui…").props(
                         "autogrow outlined rounded dense"
                     ).classes("grow")
+                    skip_button = ui.button(icon="skip_next").props("flat round color=grey-7").classes(
+                        "skip-button"
+                    ).tooltip(SKIP_HINT)
                     send_button = ui.button(icon="send").props("unelevated color=cyan-8").classes(
                         "send-button"
                     )
@@ -127,8 +138,15 @@ def index() -> None:
     state = _PageState()
 
     def set_input(enabled: bool) -> None:
+        state.input_enabled = enabled
         for element in (box, send_button):
             element.enable() if enabled else element.disable()
+        update_skip(session.snapshot().current_goal_id)
+
+    def update_skip(current_goal_id: str | None) -> None:
+        enabled = can_skip(state.input_enabled, current_goal_id)
+        if enabled != skip_button.enabled:
+            skip_button.enable() if enabled else skip_button.disable()
 
     def add_bubble(text: str, from_student: bool, stamp: str | None = None) -> None:
         # O aluno fica à direita (sent), como em um app de mensagens.
@@ -146,13 +164,8 @@ def index() -> None:
         state.waiting_since = None
         state.waiting_after_id = None
 
-    def send() -> None:
-        text = (box.value or "").strip()
-        if not text or not box.enabled:
-            return
-        box.value = ""
-        sent_here.append(text)
-        add_bubble(text, from_student=True)
+    def start_waiting() -> None:
+        """Três pontinhos até a próxima fala do tutor; o campo fica travado até lá."""
         with chat_list:
             with ui.chat_message(name="Tutor", sent=False).classes("msg tutor") as thinking:
                 with ui.row().classes("thinking"):
@@ -164,7 +177,25 @@ def index() -> None:
         state.waiting_since = time.monotonic()
         state.waiting_after_id = max(shown, default=-1)
         set_input(False)
+
+    def send() -> None:
+        text = (box.value or "").strip()
+        if not text or not box.enabled:
+            return
+        box.value = ""
+        sent_here.append(text)
+        add_bubble(text, from_student=True)
+        start_waiting()
         session.send(text)
+
+    def skip() -> None:
+        if not can_skip(state.input_enabled, session.snapshot().current_goal_id):
+            return
+        with chat_list:
+            ui.label(SKIPPED_NOTE).classes("skip-note")
+        start_waiting()
+        # O Orchestrator marca o atual como pulado (↷) e o Facilitator fala o próximo.
+        session.skip()
 
     def show_end_screen(summary: Summary) -> None:
         timer.cancel()
@@ -195,6 +226,8 @@ def index() -> None:
             add_bubble(line.text, line.from_student, stamp)
         if tutor_spoke:
             set_input(True)
+        else:
+            update_skip(snapshot.current_goal_id)
 
         waiting_since = state.waiting_since
         if waiting_since is not None and state.thinking_clock is not None:
@@ -238,6 +271,7 @@ def index() -> None:
 
     box.on("keydown.enter.exact.prevent", send)
     send_button.on_click(send)
+    skip_button.on_click(skip)
     set_input(False)  # até a boas-vindas chegar
 
     timer = ui.timer(POLL_SECONDS, tick)

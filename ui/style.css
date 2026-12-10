@@ -92,6 +92,8 @@ body {
 .composer { width: 100%; align-items: flex-end; gap: 8px; flex-wrap: nowrap; }
 .composer .q-field__native { font-size: 16px; }
 .send-button { border-radius: 12px; }
+.skip-button { flex-shrink: 0; }
+.skip-note { align-self: center; font-size: 13px; color: #8A877E; padding: 4px 0; }
 
 /* Tela final */
 

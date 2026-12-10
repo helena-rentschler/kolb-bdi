@@ -1,4 +1,4 @@
-from ui.app import ends_wait, thinking_time
+from ui.app import can_skip, ends_wait, thinking_time
 from ui.session import ChatLine
 
 
@@ -27,3 +27,9 @@ def test_the_thinking_time_is_shown_in_whole_seconds_and_then_minutes():
     assert thinking_time(23.9) == "23 s"
     assert thinking_time(60) == "1 min"
     assert thinking_time(125) == "2 min 5 s"
+
+
+def test_skip_needs_the_input_free_and_a_current_objective():
+    assert can_skip(True, "o1")
+    assert not can_skip(False, "o1")  # o tutor está pensando
+    assert not can_skip(True, None)  # sem Objetivo atual, pular não faz nada
